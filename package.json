@@ -1,0 +1,49 @@
+{
+  "name": "binoracle",
+  "version": "0.1.0",
+  "description": "Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover: from-scratch WebAssembly 1.0 decoder/symbolic lifter, PE/ELF Shannon entropy forensics, 1,000-vector V8 equivalence oracle, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "binoracle": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
+    "demo": "npm run build && node dist/cli.js demo",
+    "ui": "npm run build && node dist/cli.js ui",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+  },
+  "keywords": [
+    "reverse-engineering",
+    "webassembly",
+    "wasm",
+    "decompiler",
+    "cegis",
+    "differential-fuzzing",
+    "equivalence-checking",
+    "binary-analysis",
+    "elf",
+    "pe",
+    "mcp",
+    "grok",
+    "claude",
+    "gemini",
+    "openai"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}
