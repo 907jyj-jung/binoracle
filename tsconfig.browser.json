@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM"],
+    "types": [],
+    "outDir": "./docs/engine",
+    "rootDir": "./src",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "declaration": false,
+    "sourceMap": false,
+    "forceConsistentCasingInFileNames": true
+  },
+  "files": [
+    "src/types.ts",
+    "src/forensics.ts",
+    "src/wasm-decoder.ts",
+    "src/wasm-lifter.ts",
+    "src/cfg.ts",
+    "src/binary-diff.ts",
+    "src/demo-binaries.ts",
+    "src/browser-oracle.ts"
+  ]
+}

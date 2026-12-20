@@ -1,4 +1,5 @@
 export {
+  computeSha256Hex,
   computeShannonEntropy,
   extractAsciiStrings,
   formatHexDump,
@@ -7,6 +8,7 @@ export {
 export { decodeWasmModule, formatDisassembly } from "./wasm-decoder.js";
 export { liftWasmFunction, fingerprintWasmFunction } from "./wasm-lifter.js";
 export { proveWasmEquivalence, shrinkCounterexample } from "./oracle.js";
+export { proveWasmEquivalenceBrowser } from "./browser-oracle.js";
 export { buildWasmCfg, renderCfgSvg, renderCfgMermaid, renderCfgDot } from "./cfg.js";
 export { diffWasmBinaries } from "./binary-diff.js";
 export { LlmCegisDriver, runCegisLoop, type CegisDriver } from "./cegis.js";

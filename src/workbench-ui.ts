@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { runCegisLoop, type CegisDriver } from "./cegis.js";
 import { buildWasmCfg, renderCfgSvg } from "./cfg.js";
@@ -7,28 +8,101 @@ import { proveWasmEquivalence } from "./oracle.js";
 import { decodeWasmModule } from "./wasm-decoder.js";
 import { liftWasmFunction } from "./wasm-lifter.js";
 
+const MAX_BODY_BYTES = 5_000_000;
+
+class HttpError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const SECURITY_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+} as const;
+
 function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
-    let raw = "";
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let aborted = false;
     req.on("data", (c: Buffer) => {
-      raw += c.toString("utf8");
-      if (raw.length > 5_000_000) {
-        reject(new Error("Payload too large (max 5MB)"));
+      if (aborted) return;
+      totalBytes += c.length;
+      if (totalBytes > MAX_BODY_BYTES) {
+        aborted = true;
+        chunks.length = 0;
+        req.resume();
+        reject(new HttpError(413, "Payload too large (max 5MB)"));
+        return;
       }
+      chunks.push(c);
     });
     req.on("end", () => {
+      if (aborted) return;
       try {
+        const raw = Buffer.concat(chunks).toString("utf8");
         resolve(raw.trim() ? (JSON.parse(raw) as Record<string, unknown>) : {});
       } catch {
-        reject(new Error("Invalid JSON"));
+        reject(new HttpError(400, "Invalid JSON"));
       }
     });
-    req.on("error", reject);
+    req.on("error", (err) => {
+      if (!aborted) reject(err);
+    });
   });
 }
 
+function isAllowedLoopbackHost(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return false;
+  const trimmed = hostHeader.trim().toLowerCase();
+  return /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(trimmed);
+}
+
+function isAllowedOrigin(originHeader: string | undefined, localPort: number | undefined): boolean {
+  if (originHeader === undefined) return true;
+  try {
+    const parsed = new URL(originHeader);
+    if (parsed.protocol !== "http:") return false;
+    if (parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") return false;
+    if (localPort !== undefined) {
+      const originPort = parsed.port ? Number(parsed.port) : 80;
+      if (originPort !== localPort) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function enforcePostSecurity(req: IncomingMessage, res: ServerResponse): boolean {
+  if (!isAllowedLoopbackHost(req.headers.host)) {
+    sendJson(res, 403, { error: "Forbidden: invalid Host header (loopback only)" });
+    return false;
+  }
+  if (!isAllowedOrigin(req.headers.origin, req.socket.localPort)) {
+    sendJson(res, 403, { error: "Forbidden: cross-origin request rejected" });
+    return false;
+  }
+  const ct = (req.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase();
+  if (ct !== "application/json") {
+    sendJson(res, 415, { error: "Unsupported Media Type: Content-Type must be application/json" });
+    return false;
+  }
+  return true;
+}
+
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.writeHead(status, {
+    ...SECURITY_HEADERS,
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+  });
   res.end(JSON.stringify(payload));
 }
 
@@ -37,7 +111,7 @@ const WORKBENCH_HTML = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>BinOracle v0.2 — Binary Reverse Engineering & CEGIS Equivalence Workbench</title>
+  <title>BinOracle v0.3 — Binary Reverse Engineering & CEGIS Equivalence Workbench</title>
   <style>
     :root { --bg:#060911; --panel:#0d1424; --panel2:#121b30; --border:#1f2d49; --text:#e5edf8; --muted:#8fa3c2; --cyan:#38bdf8; --green:#22c55e; --red:#ef4444; --amber:#f59e0b; }
     * { box-sizing: border-box; }
@@ -82,7 +156,7 @@ const WORKBENCH_HTML = `<!doctype html>
   <div class="wrap">
     <header>
       <div>
-        <h1>BIN<span>ORACLE</span> v0.2 REVERSE ENGINEERING WORKBENCH</h1>
+        <h1>BIN<span>ORACLE</span> v0.3 REVERSE ENGINEERING WORKBENCH</h1>
         <div class="sub">WASM 1.0 Decoder (i32/i64/f64/Mem) · CFG Analyzer · 1,000-Vector V8 Oracle + Counterexample Shrinker · CEGIS Loop</div>
       </div>
       <div class="chips">
@@ -105,12 +179,47 @@ const WORKBENCH_HTML = `<!doctype html>
       <main id="main-area"></main>
     </div>
   </div>
-  <script>
+  <script nonce="__BO_NONCE__">
     let challenges = [];
     let current = null;
     let loadingId = null;
 
-    function esc(s) { return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+    function esc(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function mountSafeSvg(container, rawSvg) {
+      container.innerHTML = "";
+      if (!rawSvg || typeof rawSvg !== "string") return;
+      try {
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(rawSvg, "image/svg+xml");
+        const root = doc.documentElement;
+        if (!root || root.nodeName.toLowerCase() !== "svg") return;
+        const blocked = new Set(["script", "foreignobject", "iframe", "object", "embed", "use", "image", "a"]);
+        const all = [root, ...root.querySelectorAll("*")];
+        for (const el of all) {
+          if (blocked.has(el.nodeName.toLowerCase())) {
+            el.remove();
+            continue;
+          }
+          for (const attr of [...el.attributes]) {
+            const name = attr.name.toLowerCase();
+            if (name.startsWith("on") || name === "href" || name === "xlink:href" || name === "style") {
+              el.removeAttribute(attr.name);
+            }
+          }
+        }
+        container.appendChild(document.importNode(root, true));
+      } catch {
+        // Reject malformed SVG silently
+      }
+    }
 
     function renderSidebar() {
       const list = document.getElementById("case-list");
@@ -175,7 +284,7 @@ const WORKBENCH_HTML = `<!doctype html>
         </div>
         <div class="card">
           <h2>Control-Flow Graph (Basic Blocks &amp; Cyclomatic Complexity)</h2>
-          <div class="cfg-wrap">\${data.cfgSvg || ''}</div>
+          <div class="cfg-wrap" id="cfg-wrap"></div>
         </div>
         <div class="two-col">
           <div class="card">
@@ -187,6 +296,8 @@ const WORKBENCH_HTML = `<!doctype html>
             <pre class="hex-pre">\${esc(data.forensics.hexPreview)}</pre>
           </div>
         </div>\`;
+
+      mountSafeSvg(document.getElementById("cfg-wrap"), data.cfgSvg || "");
 
       document.getElementById("btn-prove").onclick = async () => {
         const code = document.getElementById("cand-editor").value;
@@ -285,17 +396,36 @@ export function createWorkbenchServer(): Server {
     const mod = decodeWasmModule(ch.wasmBytes);
     forensics.sections = mod.sections;
     const fn = mod.functions.find((f) => f.exportName === ch.exportName) ?? mod.functions[0]!;
-    const lifted = liftWasmFunction(fn);
+    const lifted = liftWasmFunction(fn, mod);
     const cfg = buildWasmCfg(fn);
     const cfgSvg = renderCfgSvg(cfg);
-    const liftedProof = proveWasmEquivalence({
-      wasmBytes: ch.wasmBytes,
-      exportName: lifted.exportName,
-      paramCount: lifted.params.length,
-      paramTypes: lifted.paramTypes,
-      candidateCode: lifted.sourceCode,
-      vectorCount: 1000,
-    });
+    const rawExportName = fn.exportName ?? ch.exportName;
+    const liftedProof =
+      rawExportName === lifted.exportName
+        ? proveWasmEquivalence({
+            wasmBytes: ch.wasmBytes,
+            exportName: lifted.exportName,
+            paramCount: lifted.params.length,
+            paramTypes: lifted.paramTypes,
+            candidateCode: lifted.sourceCode,
+            vectorCount: 1000,
+          })
+        : {
+            functionName: lifted.exportName,
+            vectorsTested: 0,
+            passedVectors: 0,
+            equivalent: false,
+            usesMemory: lifted.usesMemory,
+            durationMs: 0,
+            counterexamples: [
+              {
+                inputs: [],
+                expectedWasm: 0,
+                actualCandidate: "Skipped auto-execution: raw WASM export name is not a safe JS identifier",
+                diagnosticHint: `Export name was sanitized to \`${lifted.exportName}\` to prevent code injection.`,
+              },
+            ],
+          };
     return {
       id: ch.id,
       exportName: lifted.exportName,
@@ -317,8 +447,15 @@ export function createWorkbenchServer(): Server {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
 
       if (req.method === "GET" && url.pathname === "/") {
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        res.end(WORKBENCH_HTML);
+        const nonce = randomBytes(16).toString("base64");
+        const html = WORKBENCH_HTML.replace("__BO_NONCE__", nonce);
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "content-security-policy": `default-src 'self'; script-src 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
+        });
+        res.end(html);
         return;
       }
 
@@ -345,6 +482,10 @@ export function createWorkbenchServer(): Server {
         }
         sendJson(res, 200, buildChallengePayload(ch));
         return;
+      }
+
+      if (req.method === "POST") {
+        if (!enforcePostSecurity(req, res)) return;
       }
 
       if (req.method === "POST" && url.pathname === "/api/upload") {
@@ -407,7 +548,8 @@ export function createWorkbenchServer(): Server {
           return;
         }
         const mod = decodeWasmModule(ch.wasmBytes);
-        const lifted = liftWasmFunction(mod.functions[0]!);
+        const fn = mod.functions.find((f) => f.exportName === ch.exportName) ?? mod.functions[0]!;
+        const lifted = liftWasmFunction(fn, mod);
         const driver: CegisDriver = {
           providerName: "cegis-workbench-demo",
           async synthesize({ iteration, counterexamples }) {
@@ -439,6 +581,10 @@ export function createWorkbenchServer(): Server {
 
       sendJson(res, 404, { error: "Not found" });
     } catch (err) {
+      if (err instanceof HttpError) {
+        sendJson(res, err.status, { error: err.message });
+        return;
+      }
       sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
     }
   });

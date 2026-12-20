@@ -1,7 +1,16 @@
 {
   "name": "binoracle",
-  "version": "0.2.0",
-  "description": "Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover: from-scratch WebAssembly 1.0 decoder/symbolic lifter, PE/ELF Shannon entropy forensics, 1,000-vector V8 equivalence oracle, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini.",
+  "version": "0.3.0",
+  "description": "Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover: from-scratch WebAssembly 1.0 decoder/symbolic lifter (i32/i64/f32/f64/globals/.rodata/linear memory), PE/ELF64 Shannon entropy forensics, hardened 1,000-vector V8 equivalence oracle, browser-isomorphic engine, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini.",
+  "author": "BinOracle Contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/907jyj-jung/binoracle.git"
+  },
+  "homepage": "https://github.com/907jyj-jung/binoracle#readme",
+  "bugs": {
+    "url": "https://github.com/907jyj-jung/binoracle/issues"
+  },
   "type": "module",
   "license": "MIT",
   "bin": {
@@ -9,17 +18,27 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser-oracle.d.ts",
+      "import": "./dist/browser-oracle.js"
+    }
+  },
   "files": [
     "dist",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json",
     "test": "tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
     "demo": "npm run build && node dist/cli.js demo",
     "ui": "npm run build && node dist/cli.js ui",
-    "typecheck": "tsc -p tsconfig.test.json --noEmit"
+    "typecheck": "tsc -p tsconfig.test.json --noEmit && tsc -p tsconfig.browser.json --noEmit"
   },
   "keywords": [
     "reverse-engineering",

@@ -14,13 +14,13 @@ import { liftWasmFunction } from "./wasm-lifter.js";
 import { createWorkbenchServer } from "./workbench-ui.js";
 
 const HELP = `
-binoracle v0.2.0 — Binary Reverse Engineering & CEGIS Differential Equivalence Prover
-Zero-dependency WASM 1.0 decoder/lifter (i32, i64 BigInt, f32/f64, Linear Memory),
-CFG analyzer, PE/ELF Shannon entropy forensics, BinDiff semantic differ,
-1,000-vector native V8 equivalence oracle with counterexample shrinking, and 4-LLM CEGIS loop.
+binoracle v0.3.0 — Binary Reverse Engineering & CEGIS Differential Equivalence Prover
+Zero-dependency WASM 1.0 decoder/lifter (i32, i64 BigInt, f32/f64, Globals, .rodata, Linear Memory),
+CFG analyzer, PE/ELF64 Shannon entropy forensics, BinDiff semantic differ,
+hardened 1,000-vector native V8 equivalence oracle with trap-equivalence & counterexample shrinking, and 4-LLM CEGIS loop.
 
 USAGE
-  binoracle demo                                           Run 6 opaque WASM binary challenges (i32/i64/Mem) + CEGIS proof
+  binoracle demo                                           Run 7 opaque WASM binary challenges (i32/i64/Mem/.rodata) + CEGIS proof
   binoracle ui [--port 4848]                               Launch interactive Reverse Engineering Workbench (+ drag-and-drop .wasm)
   binoracle inspect <file.wasm|exe|dll|elf>                Run PE/ELF/WASM forensics & section entropy analysis
   binoracle lift <file.wasm> [--fn <export>]               Disassemble & symbolically lift WASM to bit-exact JS
@@ -41,13 +41,13 @@ function getFlag(args: string[], name: string): string | undefined {
 
 async function runDemo(): Promise<void> {
   const challenges = getDemoChallenges();
-  console.log("\n  BINORACLE v0.2.0 — Binary Reverse Engineering & CEGIS Equivalence Proof Demo");
+  console.log("\n  BINORACLE v0.3.0 — Binary Reverse Engineering & CEGIS Equivalence Proof Demo");
   console.log("  " + "─".repeat(78));
 
   for (const ch of challenges) {
     const mod = decodeWasmModule(ch.wasmBytes);
     const fn = mod.functions[0]!;
-    const lifted = liftWasmFunction(fn);
+    const lifted = liftWasmFunction(fn, mod);
     const cfg = buildWasmCfg(fn);
     const liftedProof = proveWasmEquivalence({
       wasmBytes: ch.wasmBytes,
@@ -122,7 +122,7 @@ async function main(): Promise<void> {
     const port = Number(getFlag(args, "--port") ?? "4848");
     const server = createWorkbenchServer();
     server.listen(port, "127.0.0.1", () => {
-      console.log(`BinOracle v0.2 Reverse Engineering Workbench running at http://127.0.0.1:${port}`);
+      console.log(`BinOracle v0.3 Reverse Engineering Workbench running at http://127.0.0.1:${port}`);
     });
     return;
   }
@@ -163,7 +163,7 @@ async function main(): Promise<void> {
     const fnName = getFlag(args, "--fn");
     const targets = fnName ? mod.functions.filter((f) => f.exportName === fnName) : mod.functions;
     for (const fn of targets) {
-      const lifted = liftWasmFunction(fn);
+      const lifted = liftWasmFunction(fn, mod);
       console.log(lifted.disassembly);
       console.log("\n// --- Symbolic Bit-Exact Lift ---");
       console.log(lifted.sourceCode + "\n");
@@ -214,7 +214,7 @@ async function main(): Promise<void> {
     const mod = decodeWasmModule(bytes);
     const fn = fnName ? mod.functions.find((f) => f.exportName === fnName) : mod.functions[0];
     if (!fn) throw new Error("Target WASM function not found.");
-    const lifted = liftWasmFunction(fn);
+    const lifted = liftWasmFunction(fn, mod);
     const driver = new LlmCegisDriver({
       provider,
       model: getFlag(args, "--model"),

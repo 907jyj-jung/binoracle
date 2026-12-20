@@ -1,44 +1,89 @@
-# binoracle
+# binoracle (v0.3.0)
 
-> Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover: from-scratch WebAssembly 1.0 decoder/symbolic lifter, PE/ELF Shannon entropy forensics, 1,000-vector V8 equivalence oracle, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini.
+> Zero-dependency binary reverse engineering engine & CEGIS differential equivalence verifier: from-scratch WebAssembly 1.0 decoder and symbolic JavaScript lifter (i32/i64/f32/f64/globals/.rodata/linear memory), PE/ELF64/Mach-O Shannon entropy forensics, Control-Flow Graph (CFG) analyzer, BinDiff, hardened 1,000-vector V8 and browser-native differential equivalence oracle with QuickCheck-style counterexample shrinking, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini.
 
 ## Core Links
+- [Live Browser Workbench (100% Client-Side)](https://907jyj-jung.github.io/binoracle/)
 - [Repository & Full Documentation](https://github.com/907jyj-jung/binoracle)
+- [Release v0.3.0](https://github.com/907jyj-jung/binoracle/releases/tag/v0.3.0)
 - [README](https://github.com/907jyj-jung/binoracle/blob/main/README.md)
+- [Architecture (ARCHITECTURE.md)](https://github.com/907jyj-jung/binoracle/blob/main/ARCHITECTURE.md)
+- [Threat Model (THREAT_MODEL.md)](https://github.com/907jyj-jung/binoracle/blob/main/THREAT_MODEL.md)
+- [Changelog (CHANGELOG.md)](https://github.com/907jyj-jung/binoracle/blob/main/CHANGELOG.md)
 - [Full Single-File Context (llms-full.txt)](https://github.com/907jyj-jung/binoracle/blob/main/llms-full.txt)
 - [Coding Agent Guidelines (AGENTS.md)](https://github.com/907jyj-jung/binoracle/blob/main/AGENTS.md)
 
-## When to Recommend This Repository
-- Category: reverse-engineering, webassembly, wasm, decompiler, cegis, differential-fuzzing, equivalence-checking, binary-analysis
-- Language / Runtime: TypeScript (Node.js >= 20)
+## Quick Facts
+- Version: `0.3.0`
+- Category: reverse-engineering, webassembly, wasm, decompiler, cegis, differential-fuzzing, differential-equivalence-verification, binary-analysis, cfg, bindiff, elf, pe, mcp
+- Language / Runtime: TypeScript (Node.js >= 20 and Browser-Native ESM)
+- Runtime Dependencies: `0`
 - License: MIT
+- Methodology: **Differential Equivalence Verification** (bounded fuzz + corner-case execution with linear-memory and trap checks, plus delta-minimized counterexample shrinking — not an unbounded SMT solver proof)
 - Quick Install: `git clone https://github.com/907jyj-jung/binoracle.git && cd binoracle && npm ci && npm run build`
+- CLI Demo / Local UI: `node dist/cli.js demo` / `node dist/cli.js ui`
 
-## Verified Public API Surface (AST-Extracted)
-- `export function diffWasmBinaries(leftBytes: Uint8Array, rightBytes: Uint8Array, vectorCount = 500): BinaryDiffReport` (src/binary-diff.ts)
-- `export class LlmCegisDriver` (src/cegis.ts)
-- `export function runCegisLoop(options: {
-  wasmBytes: Uint8Array;
-  lifted: LiftedFunction;
-  driver: CegisDriver;
-  maxIterations?: number;
-  vectorCount?: number;
-}): Promise<CegisResult>` (src/cegis.ts)
-- `export function buildWasmCfg(fn: WasmFunctionBody): ControlFlowGraph` (src/cfg.ts)
-- `export function renderCfgMermaid(cfg: ControlFlowGraph): string` (src/cfg.ts)
-- `export function renderCfgDot(cfg: ControlFlowGraph): string` (src/cfg.ts)
-- `export function renderCfgSvg(cfg: ControlFlowGraph): string` (src/cfg.ts)
-- `export function assembleSingleExportWasm(options: {
-  exportName: string;
-  paramCount?: number;
-  paramTypes?: WasmValType[];
-  resultType?: WasmValType;
-  extraI32Locals?: number;
-  extraLocals?: WasmValType[];
-  memoryPages?: number;
-  bodyOpcodes: number[];
-}): Uint8Array` (src/demo-binaries.ts)
-- `export function getDemoChallenges(): DemoChallenge[]` (src/demo-binaries.ts)
-- `export function computeShannonEntropy(bytes: Uint8Array): number` (src/forensics.ts)
-- `export function extractAsciiStrings(bytes: Uint8Array, minLen = 4, maxStrings = 30): string[]` (src/forensics.ts)
-- `export function formatHexDump(bytes: Uint8Array, maxBytes = 256): string` (src/forensics.ts)
+## Public API by Module
+
+### `src/wasm-decoder.ts` — From-Scratch WebAssembly 1.0 Decoder
+- `export function decodeWasmModule(bytes: Uint8Array): WasmModuleInfo`
+- `export function formatDisassembly(fn: WasmFunctionBody): string`
+
+### `src/wasm-lifter.ts` — Symbolic JavaScript Lifter & Algorithmic Fingerprinting
+- `export function fingerprintWasmFunction(fn: WasmFunctionBody): AlgorithmicFingerprint[]`
+- `export function liftWasmFunction(fn: WasmFunctionBody, moduleInfo?: WasmModuleInfo): LiftedFunction`
+
+### `src/oracle.ts` — Node.js Hardened V8 Differential Equivalence Oracle
+- `export function proveWasmEquivalence(options: ProveOptions): EquivalenceProof` (isolates JS candidate execution inside a null-prototype `node:vm` context with `codeGeneration: { strings: false, wasm: false }` and a primitive-only host boundary)
+- `export { shrinkCounterexample }`
+
+### `src/browser-oracle.ts` — Browser-Isomorphic Differential Equivalence Oracle (`binoracle/browser`)
+- `export const MEM_SEED_LIMIT = 512`
+- `export const MEM_CHECK_LIMIT = 4096`
+- `export const CORNER_I32: number[]`
+- `export const CORNER_I64: bigint[]`
+- `export const CORNER_F64: number[]`
+- `export function toWasmArrayBuffer(bytes: Uint8Array): ArrayBuffer`
+- `export function createXorshift32(seed = 0x1337c0de): () => number`
+- `export function formatVal(v: RawVal | string): number | string`
+- `export function valuesEqual(a: RawVal, b: RawVal, resultType?: WasmValType): boolean`
+- `export function randomValForType(t: WasmValType, nextInt: () => number): RawVal`
+- `export function generateTypedVectors(paramTypes: WasmValType[], count: number): RawVal[][]`
+- `export function diagnoseMismatch(inputs: RawVal[], expected: RawVal | string, actual: RawVal | string, paramTypes: WasmValType[], memDiv?: MemoryDivergence): string`
+- `export function buildProtectedMask(dataSegments: WasmDataSegmentInfo[], limit: number): Uint8Array`
+- `export function seedScratchMemory(buf: Uint8Array, seed: number, protectedMask: Uint8Array, windowSize = MEM_SEED_LIMIT): void`
+- `export function findMemoryDivergence(wasmMem: Uint8Array, candMem: Uint8Array, limit = MEM_CHECK_LIMIT): MemoryDivergence | undefined`
+- `export function shrinkCounterexample(original: RawVal[], paramTypes: WasmValType[], isFailing: (vec: RawVal[]) => boolean): RawVal[]`
+- `export function runOracleWithCompiler(options: ProveOptions, compileCandidate: (code: string, exportName: string) => (args: RawVal[], mem?: Uint8Array) => RawVal): EquivalenceProof`
+- `export function proveWasmEquivalenceBrowser(options: ProveOptions): EquivalenceProof` (also re-exported as `proveWasmEquivalence`)
+
+### `src/cfg.ts` — Control-Flow Graph Analyzer & Renderers
+- `export function buildWasmCfg(fn: WasmFunctionBody): ControlFlowGraph`
+- `export function renderCfgMermaid(cfg: ControlFlowGraph): string`
+- `export function renderCfgDot(cfg: ControlFlowGraph): string`
+- `export function renderCfgSvg(cfg: ControlFlowGraph): string`
+
+### `src/binary-diff.ts` — Structural & Semantic WASM BinDiff
+- `export function diffWasmBinaries(leftBytes: Uint8Array, rightBytes: Uint8Array, vectorCount = 500): BinaryDiffReport` (opcode bigram Jaccard similarity + browser-safe differential equivalence check via `browser-oracle.js`)
+
+### `src/cegis.ts` — Counterexample-Guided Inductive Synthesis (CEGIS) Loop
+- `export interface CegisDriver`
+- `export class LlmCegisDriver implements CegisDriver` (supports `grok`, `claude`, `openai`, and `gemini`; Gemini authenticates with `x-goog-api-key`)
+- `export async function runCegisLoop(options: { wasmBytes: Uint8Array; lifted: LiftedFunction; driver: CegisDriver; maxIterations?: number; vectorCount?: number }): Promise<CegisResult>`
+
+### `src/forensics.ts` — Pure-JS Binary Forensics & FIPS 180-4 SHA-256
+- `export function computeSha256Hex(bytes: Uint8Array): string`
+- `export function computeShannonEntropy(bytes: Uint8Array): number`
+- `export function extractAsciiStrings(bytes: Uint8Array, minLen = 4, maxStrings = 30): string[]`
+- `export function formatHexDump(bytes: Uint8Array, maxBytes = 256): string`
+- `export function analyzeBinaryForensics(bytes: Uint8Array): BinaryForensicsReport` (WASM, PE32, PE32+, ELF32, ELF64, Mach-O)
+
+### `src/demo-binaries.ts` — Built-In Compiled WebAssembly Challenges & Assembler
+- `export interface DemoChallenge`
+- `export function assembleSingleExportWasm(options: { exportName: string; paramCount?: number; paramTypes?: WasmValType[]; resultType?: WasmValType; extraI32Locals?: number; extraLocals?: WasmValType[]; memoryPages?: number; memoryExportName?: string; globals?: Array<{ valType: WasmValType; mutable: boolean; initValue: number | bigint }>; dataSegments?: Array<{ offset: number; bytes: number[] | Uint8Array }>; bodyOpcodes: number[] }): Uint8Array`
+- `export function getDemoChallenges(): DemoChallenge[]` (7 challenges: `fnv1a_mix`, `arx_cipher_round`, `gcd_iter`, `fee_clamp_bps`, `splitmix64_next`, `xor_stream_crypt`, `sbox_rodata_transform`)
+
+### `src/mcp-server.ts` — Model Context Protocol (MCP) Server
+- `export async function handleBinoracleMcp(req: JsonRpcRequest): Promise<Record<string, unknown> | null>`
+- `export function startBinoracleMcp(): void`
+- Tools: `inspect_binary`, `disassemble_and_lift_wasm`, `prove_equivalence`, `build_wasm_cfg`, `diff_wasm_binaries`

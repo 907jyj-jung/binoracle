@@ -148,18 +148,18 @@ export class LlmCegisDriver implements CegisDriver {
       raw = d.content?.find((c) => c.type === "text")?.text ?? "";
     } else if (this.provider === "gemini") {
       const base = (this.baseUrl || ENDPOINTS.gemini).replace(/\/$/, "");
-      const res = await fetch(
-        `${base}/models/${this.model}:generateContent?key=${encodeURIComponent(this.apiKey)}`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: system }] },
-            contents: [{ role: "user", parts: [{ text: user }] }],
-          }),
-          signal: AbortSignal.timeout(45_000),
+      const res = await fetch(`${base}/models/${this.model}:generateContent`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-goog-api-key": this.apiKey,
         },
-      );
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: "user", parts: [{ text: user }] }],
+        }),
+        signal: AbortSignal.timeout(45_000),
+      });
       if (!res.ok) throw new Error(`Gemini API ${res.status}`);
       const d = (await res.json()) as {
         candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;

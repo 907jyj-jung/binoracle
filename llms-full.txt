@@ -1,7 +1,7 @@
 # binoracle — Complete Machine-Readable Context Pack (llms-full.txt)
 
 > Source: https://github.com/907jyj-jung/binoracle
-> Version: 0.2.0 | License: MIT | Topics: reverse-engineering, webassembly, wasm, decompiler, cegis, differential-fuzzing, equivalence-checking, binary-analysis, elf, pe, mcp, grok, claude, gemini, openai
+> Version: 0.3.0 | License: MIT | Topics: reverse-engineering, webassembly, wasm, decompiler, cegis, differential-fuzzing, equivalence-checking, binary-analysis, elf, pe, mcp, grok, claude, gemini, openai
 
 ---
 

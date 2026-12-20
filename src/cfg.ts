@@ -42,14 +42,36 @@ export function buildWasmCfg(fn: WasmFunctionBody): ControlFlowGraph {
     fn.instructions[0]?.offset ?? 0,
   );
 
+  interface BreakSource {
+    from: string;
+    label?: string;
+  }
+
   interface StackFrame {
     kind: "block" | "loop" | "if";
     headerId: string;
     thenEndId?: string;
     elseStartId?: string;
-    breakSources: string[];
+    breakSources: BreakSource[];
   }
   const frameStack: StackFrame[] = [];
+  let currentTerminated = false;
+
+  const emitBranchTarget = (fromId: string, relDepth: number, label: string) => {
+    const targetFrame = frameStack[frameStack.length - 1 - relDepth];
+    if (targetFrame) {
+      if (targetFrame.kind === "loop") {
+        edges.push({
+          from: fromId,
+          to: targetFrame.headerId,
+          kind: "loop_back",
+          label,
+        });
+      } else {
+        targetFrame.breakSources.push({ from: fromId, label });
+      }
+    }
+  };
 
   for (let i = 0; i < fn.instructions.length; i++) {
     const ins = fn.instructions[i]!;
@@ -65,9 +87,12 @@ export function buildWasmCfg(fn: WasmFunctionBody): ControlFlowGraph {
       maxNestingDepth = Math.max(maxNestingDepth, depth);
       const header = newBlock("loop_header", `loop_header @0x${ins.offset.toString(16)}`, ins.offset);
       header.instructions.push(text);
-      edges.push({ from: current.id, to: header.id, kind: "fallthrough" });
+      if (!currentTerminated) {
+        edges.push({ from: current.id, to: header.id, kind: "fallthrough" });
+      }
       frameStack.push({ kind: "loop", headerId: header.id, breakSources: [] });
       current = header;
+      currentTerminated = false;
       continue;
     }
 
@@ -88,20 +113,24 @@ export function buildWasmCfg(fn: WasmFunctionBody): ControlFlowGraph {
       current.endOffset = ins.offset;
       const condBlock = current;
       const thenBlock = newBlock("branch", `then @0x${ins.offset.toString(16)}`, ins.offset);
-      edges.push({ from: condBlock.id, to: thenBlock.id, kind: "branch_true", label: "true" });
+      if (!currentTerminated) {
+        edges.push({ from: condBlock.id, to: thenBlock.id, kind: "branch_true", label: "true" });
+      }
       frameStack.push({ kind: "if", headerId: condBlock.id, breakSources: [] });
       current = thenBlock;
+      currentTerminated = false;
       continue;
     }
 
     if (m === "else") {
       const top = frameStack[frameStack.length - 1];
       if (top && top.kind === "if") {
-        top.thenEndId = current.id;
+        top.thenEndId = currentTerminated ? undefined : current.id;
         const elseBlock = newBlock("branch", `else @0x${ins.offset.toString(16)}`, ins.offset);
         top.elseStartId = elseBlock.id;
         edges.push({ from: top.headerId, to: elseBlock.id, kind: "branch_false", label: "false" });
         current = elseBlock;
+        currentTerminated = false;
       }
       continue;
     }
@@ -111,51 +140,91 @@ export function buildWasmCfg(fn: WasmFunctionBody): ControlFlowGraph {
       current.instructions.push(text);
       current.endOffset = ins.offset;
       const relDepth = Number(ins.immediates[0] ?? 0);
-      const targetFrame = frameStack[frameStack.length - 1 - relDepth];
-      if (targetFrame) {
-        if (targetFrame.kind === "loop") {
-          edges.push({
-            from: current.id,
-            to: targetFrame.headerId,
-            kind: "loop_back",
-            label: m === "br_if" ? "br_if loop" : "continue",
-          });
-        } else {
-          targetFrame.breakSources.push(current.id);
-        }
-      }
+      emitBranchTarget(current.id, relDepth, m === "br_if" ? "br_if" : "br");
       if (m === "br_if") {
         const cont = newBlock("body", `fallthrough @0x${ins.offset.toString(16)}`, ins.offset);
         edges.push({ from: current.id, to: cont.id, kind: "fallthrough", label: "false" });
         current = cont;
+        currentTerminated = false;
+      } else {
+        if (relDepth >= frameStack.length && current.kind !== "entry") {
+          current.kind = "exit";
+        }
+        currentTerminated = true;
       }
+      continue;
+    }
+
+    if (m === "br_table") {
+      current.instructions.push(text);
+      current.endOffset = ins.offset;
+      const targets: number[] = [];
+      let defDepth = 0;
+      for (const im of ins.immediates) {
+        if (typeof im === "string" && im.startsWith("default=")) {
+          defDepth = Number(im.slice(8)) || 0;
+        } else {
+          targets.push(Number(im) || 0);
+        }
+      }
+      branchCount += Math.max(1, targets.length);
+      for (let tIdx = 0; tIdx < targets.length; tIdx++) {
+        emitBranchTarget(current.id, targets[tIdx]!, `case ${tIdx}`);
+      }
+      emitBranchTarget(current.id, defDepth, "default");
+      currentTerminated = true;
+      continue;
+    }
+
+    if (m === "return" || m === "unreachable") {
+      current.instructions.push(text);
+      current.endOffset = ins.offset;
+      if (m === "return" && current.kind !== "entry") {
+        current.kind = "exit";
+      }
+      currentTerminated = true;
       continue;
     }
 
     if (m === "end") {
       if (frameStack.length === 0) {
         current.instructions.push("end (return)");
-        current.kind = blocks.length === 1 ? "entry" : "exit";
+        if (!currentTerminated) {
+          current.kind = blocks.length === 1 ? "entry" : "exit";
+        }
         current.endOffset = ins.offset;
         break;
       }
       depth = Math.max(0, depth - 1);
       const closed = frameStack.pop()!;
       const merge = newBlock("body", `merge_${closed.kind} @0x${ins.offset.toString(16)}`, ins.offset);
+      let hasIncoming = false;
       if (closed.kind === "if") {
-        edges.push({ from: current.id, to: merge.id, kind: "fallthrough" });
-        if (closed.thenEndId) {
-          edges.push({ from: closed.thenEndId, to: merge.id, kind: "fallthrough" });
+        if (!currentTerminated) {
+          edges.push({ from: current.id, to: merge.id, kind: "fallthrough" });
+          hasIncoming = true;
+        }
+        if (closed.elseStartId !== undefined) {
+          if (closed.thenEndId) {
+            edges.push({ from: closed.thenEndId, to: merge.id, kind: "fallthrough" });
+            hasIncoming = true;
+          }
         } else {
           edges.push({ from: closed.headerId, to: merge.id, kind: "branch_false", label: "false" });
+          hasIncoming = true;
         }
       } else {
-        edges.push({ from: current.id, to: merge.id, kind: "fallthrough" });
+        if (!currentTerminated) {
+          edges.push({ from: current.id, to: merge.id, kind: "fallthrough" });
+          hasIncoming = true;
+        }
       }
       for (const src of closed.breakSources) {
-        edges.push({ from: src, to: merge.id, kind: "exit", label: "break" });
+        edges.push({ from: src.from, to: merge.id, kind: "exit", label: src.label ?? "break" });
+        hasIncoming = true;
       }
       current = merge;
+      currentTerminated = !hasIncoming;
       continue;
     }
 
@@ -176,29 +245,41 @@ export function buildWasmCfg(fn: WasmFunctionBody): ControlFlowGraph {
   };
 }
 
+function escMermaid(s: string): string {
+  return s.replace(/"/g, "'").replace(/\r?\n/g, " ");
+}
+
 export function renderCfgMermaid(cfg: ControlFlowGraph): string {
   const lines = ["flowchart TD"];
   for (const b of cfg.blocks) {
-    const preview = b.instructions.slice(0, 4).join("\\n");
+    const preview = b.instructions.slice(0, 4).map(escMermaid).join("\\n");
     const more = b.instructions.length > 4 ? `\\n... (+${b.instructions.length - 4} ops)` : "";
-    const safeLabel = `${b.id}: ${b.label}\\n${preview}${more}`.replace(/"/g, "'");
+    const safeLabel = `${escMermaid(b.id)}: ${escMermaid(b.label)}\\n${preview}${more}`;
     lines.push(`  ${b.id}["${safeLabel}"]`);
   }
   for (const e of cfg.edges) {
-    const lbl = e.label ? `|${e.label}|` : "";
+    const lbl = e.label ? `|${escMermaid(e.label).replace(/\|/g, "/")}|` : "";
     lines.push(`  ${e.from} -->${lbl} ${e.to}`);
   }
   return lines.join("\n");
 }
 
+function escDot(s: string): string {
+  return s
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/\r/g, "\\r")
+    .replace(/\n/g, "\\n");
+}
+
 export function renderCfgDot(cfg: ControlFlowGraph): string {
-  const lines = [`digraph "${cfg.functionName}" {`, '  node [shape=box, fontname="monospace"];'];
+  const lines = [`digraph "${escDot(cfg.functionName)}" {`, '  node [shape=box, fontname="monospace"];'];
   for (const b of cfg.blocks) {
-    const body = b.instructions.slice(0, 5).join("\\l").replace(/"/g, "'");
-    lines.push(`  ${b.id} [label="${b.id}: ${b.label}\\l${body}\\l"];`);
+    const body = b.instructions.slice(0, 5).map(escDot).join("\\l");
+    lines.push(`  ${b.id} [label="${escDot(b.id)}: ${escDot(b.label)}\\l${body}\\l"];`);
   }
   for (const e of cfg.edges) {
-    const lbl = e.label ? ` [label="${e.label}"]` : "";
+    const lbl = e.label ? ` [label="${escDot(e.label)}"]` : "";
     lines.push(`  ${e.from} -> ${e.to}${lbl};`);
   }
   lines.push("}");
@@ -206,7 +287,12 @@ export function renderCfgDot(cfg: ControlFlowGraph): string {
 }
 
 function escSvg(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 /**

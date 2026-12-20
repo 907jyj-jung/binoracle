@@ -3,115 +3,2314 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>binoracle (v0.2.0) — Documentation &amp; Architecture</title>
-  <meta name="description" content="Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover (i32/i64/f64/Linear Memory, CFG, BinDiff & Shrinker)." />
+  <title>binoracle v0.3.0 — Live Browser WASM Reverse Engineering Workbench</title>
+  <meta name="description" content="Zero-dependency, 100% client-side WebAssembly 1.0 reverse engineering workbench: binary forensics, symbolic lifting, Control-Flow Graph, BinDiff, 1,000-vector native browser differential equivalence oracle, and counterexample-guided repair." />
   <link rel="canonical" href="https://907jyj-jung.github.io/binoracle/" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"binoracle","description":"Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover: from-scratch WebAssembly 1.0 decoder/symbolic lifter, PE/ELF Shannon entropy forensics, 1,000-vector V8 equivalence oracle, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini.","codeRepository":"https://github.com/907jyj-jung/binoracle","programmingLanguage":"TypeScript","runtimePlatform":"Node.js","license":"https://opensource.org/licenses/MIT","version":"0.2.0","keywords":"reverse-engineering, webassembly, wasm, decompiler, cegis, differential-fuzzing, equivalence-checking, binary-analysis, elf, pe, mcp, grok, claude, gemini, openai","author":{"@type":"Person","name":"907jyj-jung","url":"https://github.com/907jyj-jung"}}</script>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is binoracle?","acceptedAnswer":{"@type":"Answer","text":"binoracle is an open-source TypeScript project: Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover: from-scratch WebAssembly 1.0 decoder/symbolic lifter, PE/ELF Shannon entropy forensics, 1,000-vector V8 equivalence oracle, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini."}},{"@type":"Question","name":"How do I install and run binoracle?","acceptedAnswer":{"@type":"Answer","text":"Clone https://github.com/907jyj-jung/binoracle, run npm ci && npm run build, and execute the CLI via node dist/cli.js --help."}}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"binoracle","description":"Zero-dependency binary reverse engineering engine & CEGIS differential equivalence verifier: from-scratch WebAssembly 1.0 decoder/symbolic lifter (i32/i64/f32/f64/globals/.rodata/linear memory), PE/ELF64 Shannon entropy forensics, 1,000-vector native V8/browser differential equivalence oracle, CFG, BinDiff, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini.","codeRepository":"https://github.com/907jyj-jung/binoracle","url":"https://907jyj-jung.github.io/binoracle/","programmingLanguage":"TypeScript","runtimePlatform":"Browser ESM / Node.js >= 20","license":"https://opensource.org/licenses/MIT","version":"0.3.0","keywords":"reverse-engineering, webassembly, wasm, decompiler, cegis, differential-fuzzing, differential-equivalence-verification, binary-analysis, elf, pe, cfg, bindiff, mcp","author":{"@type":"Person","name":"907jyj-jung","url":"https://github.com/907jyj-jung"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is binoracle?","acceptedAnswer":{"@type":"Answer","text":"binoracle is a zero-dependency TypeScript binary reverse engineering engine and differential equivalence verifier featuring a from-scratch WebAssembly 1.0 decoder and symbolic lifter, PE/ELF64 Shannon entropy forensics, CFG analyzer, BinDiff, 1,000-vector browser/V8 equivalence oracle with counterexample shrinking, and CEGIS repair."}},{"@type":"Question","name":"Does the browser workbench upload my .wasm file anywhere?","acceptedAnswer":{"@type":"Answer","text":"No. The live workbench at https://907jyj-jung.github.io/binoracle/ runs 100% client-side using zero-dependency browser-native ESM modules compiled from TypeScript. Uploaded .wasm files never leave your device."}}]}</script>
   <style>
-    :root { --bg:#09090b; --surface:#111114; --border:#27272a; --text:#fafafa; --muted:#a1a1aa; --dim:#71717a; --accent:#38bdf8; --ok:#34d399; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif; }
-    * { box-sizing:border-box; }
-    body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.65; background-image:radial-gradient(circle at 20% 0%,rgba(56,189,248,0.08),transparent 42%); }
-    .wrap { max-width:940px; margin:0 auto; padding:42px 24px 84px; }
-    .nav { display:flex; justify-content:space-between; align-items:center; padding-bottom:24px; border-bottom:1px solid var(--border); margin-bottom:40px; font-family:var(--mono); font-size:0.86rem; gap:12px; flex-wrap:wrap; }
-    .nav a { color:var(--muted); text-decoration:none; }
-    .nav a:hover { color:var(--text); }
-    .hero-top { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
-    h1 { margin:0; font-size:2.35rem; font-family:var(--mono); letter-spacing:-0.03em; }
-    .ver { font-family:var(--mono); font-size:0.78rem; padding:4px 10px; border-radius:999px; background:rgba(52,211,153,0.1); border:1px solid rgba(52,211,153,0.35); color:var(--ok); }
-    .lead { font-size:1.08rem; color:var(--muted); max-width:740px; margin:0 0 22px; }
-    .tags { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:26px; }
-    .tag { font-size:12px; padding:4px 10px; border-radius:999px; background:#141418; border:1px solid var(--border); color:#93c5fd; font-family:var(--mono); }
-    .cta-row { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:32px; }
-    .btn { font-family:var(--mono); font-size:0.84rem; padding:9px 15px; border-radius:8px; text-decoration:none; border:1px solid var(--border); color:var(--text); background:var(--surface); }
-    .btn.primary { background:#0ea5e9; border-color:#38bdf8; color:#04111d; font-weight:600; }
-    .btn:hover { border-color:#52525b; }
-    .card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:22px; margin-bottom:20px; }
-    .card h2 { margin:0 0 14px; font-size:1.02rem; font-family:var(--mono); color:var(--accent); }
-    .diagram { width:100%; height:auto; border-radius:10px; border:1px solid #1f2937; display:block; }
-    pre { margin:0; padding:14px 16px; border-radius:8px; background:#090d16; border:1px solid #1f2937; overflow-x:auto; font-size:13px; color:#e4e4e7; }
-    code { font-family:var(--mono); font-size:12.5px; }
-    ul { padding-left:20px; margin:0; }
-    li { margin-bottom:8px; color:#d4d4d8; word-break:break-word; }
-    .muted { color:var(--dim); font-size:12px; }
-    footer { margin-top:44px; padding-top:20px; border-top:1px solid var(--border); font-family:var(--mono); font-size:0.8rem; color:var(--dim); display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; }
-    footer a { color:var(--muted); text-decoration:none; }
+    :root {
+      --bg: #07090f;
+      --panel: #0c111d;
+      --panel2: #111827;
+      --panel3: #080d17;
+      --border: #1e293b;
+      --border-strong: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --dim: #64748b;
+      --cyan: #38bdf8;
+      --cyan-soft: rgba(56, 189, 248, 0.12);
+      --green: #34d399;
+      --green-soft: rgba(52, 211, 153, 0.12);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --red: #f87171;
+      --red-soft: rgba(248, 113, 113, 0.12);
+      --violet: #a78bfa;
+      --violet-soft: rgba(167, 139, 250, 0.13);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+    body {
+      background-image:
+        radial-gradient(circle at 12% 0%, rgba(56, 189, 248, 0.08), transparent 36%),
+        radial-gradient(circle at 88% 4%, rgba(167, 139, 250, 0.06), transparent 32%);
+      min-height: 100vh;
+    }
+
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre, textarea, .mono { font-family: var(--mono); }
+
+    .shell {
+      max-width: 1420px;
+      margin: 0 auto;
+      padding: 16px 20px 40px;
+      width: 100%;
+    }
+
+    /* Top Nav */
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .brand h1 {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: 1.25rem;
+      letter-spacing: -0.02em;
+      color: #f8fafc;
+    }
+    .brand h1 span { color: var(--cyan); }
+    .badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      color: var(--muted);
+      background: var(--panel2);
+      white-space: nowrap;
+    }
+    .badge.ok { color: var(--green); border-color: rgba(52, 211, 153, 0.4); background: var(--green-soft); }
+    .badge.cyan { color: var(--cyan); border-color: rgba(56, 189, 248, 0.4); background: var(--cyan-soft); }
+    .badge.amber { color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); background: var(--amber-soft); }
+    .badge.red { color: #fca5a5; border-color: rgba(248, 113, 113, 0.4); background: var(--red-soft); }
+    .badge.violet { color: #ddd6fe; border-color: rgba(167, 139, 250, 0.4); background: var(--violet-soft); }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    .hero-sub {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .hero-sub strong { color: var(--text); font-weight: 600; }
+
+    /* Error Banner */
+    .alert-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(248, 113, 113, 0.5);
+      background: var(--red-soft);
+      color: #fecaca;
+      font-size: 12.5px;
+      font-family: var(--mono);
+      margin-bottom: 14px;
+    }
+    .alert-banner.visible { display: flex; }
+    .alert-close {
+      background: transparent;
+      border: 1px solid rgba(248, 113, 113, 0.4);
+      color: #fecaca;
+      border-radius: 6px;
+      padding: 2px 8px;
+      cursor: pointer;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    /* Main Grid */
+    .workspace {
+      display: grid;
+      grid-template-columns: 296px minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+      width: 100%;
+    }
+    .workspace > *, .main-col, .sidebar, .two-col > *, .tab-panel, .card {
+      min-width: 0;
+    }
+    @media (max-width: 960px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+
+    /* Cards & Sidebar */
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+    .card-title {
+      margin: 0 0 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--cyan);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .card-title .subtle {
+      color: var(--dim);
+      font-weight: 500;
+      text-transform: none;
+      letter-spacing: 0;
+      font-size: 11px;
+    }
+
+    .case-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .case-btn {
+      width: 100%;
+      text-align: left;
+      padding: 9px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--panel3);
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .case-btn:hover { border-color: var(--border-strong); background: var(--panel2); }
+    .case-btn.active {
+      border-color: var(--cyan);
+      background: var(--cyan-soft);
+    }
+    .case-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 3px;
+    }
+    .case-name {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: #f1f5f9;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .case-title {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.35;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .case-tags {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+      margin-top: 5px;
+    }
+    .mini-tag {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: rgba(15, 23, 42, 0.7);
+    }
+    .mini-tag.mem { color: #fde68a; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.1); }
+    .mini-tag.i64 { color: #ddd6fe; border-color: rgba(167, 139, 250, 0.35); background: rgba(167, 139, 250, 0.1); }
+    .mini-tag.rodata { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.1); }
+    .mini-tag.custom { color: var(--cyan); border-color: rgba(56, 189, 248, 0.35); background: var(--cyan-soft); }
+
+    .drop-zone {
+      margin-top: 12px;
+      padding: 12px 10px;
+      border: 1px dashed var(--border-strong);
+      border-radius: 9px;
+      text-align: center;
+      font-size: 11.5px;
+      color: var(--muted);
+      background: var(--panel3);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .drop-zone:hover, .drop-zone.drag {
+      border-color: var(--cyan);
+      color: var(--cyan);
+      background: var(--cyan-soft);
+    }
+    .drop-zone strong { display: block; font-family: var(--mono); font-size: 11.5px; margin-bottom: 2px; color: var(--text); }
+
+    .export-selector-box {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .export-selector-box label {
+      display: block;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--dim);
+      margin-bottom: 5px;
+    }
+
+    select, input[type="password"], input[type="text"], input[type="number"] {
+      width: 100%;
+      background: var(--panel3);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-family: var(--mono);
+      font-size: 12px;
+      outline: none;
+    }
+    select:focus, input:focus, textarea:focus { border-color: var(--cyan); }
+
+    /* Forensics Strip */
+    .forensics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .metric-box {
+      background: var(--panel3);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      min-width: 0;
+    }
+    .metric-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--dim);
+      margin-bottom: 2px;
+    }
+    .metric-val {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #f8fafc;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .fp-pill {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--violet-soft);
+      border: 1px solid rgba(167, 139, 250, 0.35);
+      color: #ddd6fe;
+    }
+    .details-panel {
+      margin-top: 10px;
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+    }
+    .details-panel summary {
+      cursor: pointer;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+      user-select: none;
+    }
+    .details-panel summary:hover { color: var(--cyan); }
+    .details-body {
+      margin-top: 8px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+    }
+    .mini-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    .mini-table th, .mini-table td {
+      text-align: left;
+      padding: 5px 8px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      word-break: break-word;
+    }
+    .mini-table th {
+      color: var(--dim);
+      font-weight: 600;
+      text-transform: uppercase;
+      font-size: 10px;
+      letter-spacing: 0.04em;
+    }
+    .table-scroll { width: 100%; overflow-x: auto; }
+
+    /* Tabs */
+    .tab-bar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 6px;
+    }
+    .tab-btn {
+      flex: 1 1 auto;
+      min-width: 140px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { color: var(--text); background: var(--panel2); }
+    .tab-btn.active {
+      background: var(--cyan-soft);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: var(--cyan);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Oracle Banner */
+    .oracle-banner {
+      padding: 11px 14px;
+      border-radius: 10px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .oracle-banner.ok {
+      background: var(--green-soft);
+      border: 1px solid rgba(52, 211, 153, 0.5);
+      color: #6ee7b7;
+    }
+    .oracle-banner.fail {
+      background: var(--red-soft);
+      border: 1px solid rgba(248, 113, 113, 0.5);
+      color: #fca5a5;
+    }
+    .oracle-banner.neutral {
+      background: var(--panel3);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .oracle-meta {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      font-weight: 500;
+    }
+
+    .ce-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .ce-card {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(248, 113, 113, 0.07);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: #fecaca;
+      overflow-x: auto;
+    }
+    .ce-card .shrunk { color: #fde68a; }
+    .ce-card .hint { color: #e2e8f0; margin-top: 4px; font-family: var(--sans); font-size: 12px; }
+    .ce-card .memdiff { color: #fdba74; margin-top: 3px; }
+
+    /* Two-column workspace panes */
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .two-col { grid-template-columns: 1fr; }
+    }
+
+    pre.code-box {
+      margin: 0;
+      padding: 11px 12px;
+      border-radius: 9px;
+      background: var(--panel3);
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      overflow-y: auto;
+      max-height: 280px;
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: #cbd5e1;
+      white-space: pre;
+    }
+    pre.hex-box { font-size: 10.5px; max-height: 220px; }
+
+    textarea.editor {
+      width: 100%;
+      min-height: 300px;
+      padding: 12px;
+      border-radius: 9px;
+      background: var(--panel3);
+      border: 1px solid var(--border-strong);
+      color: #f1f5f9;
+      font-size: 12px;
+      line-height: 1.55;
+      resize: vertical;
+      tab-size: 2;
+      white-space: pre;
+      overflow-wrap: normal;
+      overflow-x: auto;
+    }
+
+    /* Buttons */
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+      align-items: center;
+    }
+    .btn {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 13px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--panel2);
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover:not(:disabled) { border-color: #64748b; background: #1a2438; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary {
+      background: linear-gradient(135deg, #38bdf8, #0ea5e9);
+      border-color: #38bdf8;
+      color: #03111c;
+    }
+    .btn-primary:hover:not(:disabled) { filter: brightness(1.08); background: linear-gradient(135deg, #38bdf8, #0ea5e9); }
+    .btn-warn {
+      background: var(--amber-soft);
+      border-color: rgba(245, 158, 11, 0.45);
+      color: #fde68a;
+    }
+    .btn-ok {
+      background: var(--green-soft);
+      border-color: rgba(52, 211, 153, 0.45);
+      color: #6ee7b7;
+    }
+    .btn-sm { padding: 4px 9px; font-size: 11px; }
+
+    /* CFG */
+    .cfg-stage {
+      background: #05080f;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      overflow: auto;
+      max-height: 520px;
+      width: 100%;
+    }
+    .cfg-inner {
+      transform-origin: top left;
+      min-width: 540px;
+    }
+    .cfg-inner svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    /* BinDiff */
+    .diff-controls {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    @media (max-width: 720px) {
+      .diff-controls { grid-template-columns: 1fr; }
+    }
+    .diff-side {
+      background: var(--panel3);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+    }
+    .diff-side label {
+      display: block;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      color: var(--dim);
+      margin-bottom: 5px;
+    }
+    .sim-bar-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 120px;
+    }
+    .sim-bar {
+      flex: 1;
+      height: 7px;
+      border-radius: 999px;
+      background: #1e293b;
+      overflow: hidden;
+    }
+    .sim-bar > span {
+      display: block;
+      height: 100%;
+      background: var(--cyan);
+      border-radius: 999px;
+    }
+
+    /* CEGIS */
+    .iter-card {
+      background: var(--panel3);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+      margin-top: 10px;
+    }
+    .iter-card.ok { border-color: rgba(52, 211, 153, 0.45); }
+    .iter-card.fail { border-color: rgba(248, 113, 113, 0.4); }
+    .iter-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .iter-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    @media (max-width: 640px) {
+      .field-row { grid-template-columns: 1fr; }
+    }
+    .field label {
+      display: block;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      color: var(--dim);
+      margin-bottom: 4px;
+    }
+    .helper-text {
+      font-size: 11.5px;
+      color: var(--dim);
+      margin-top: 4px;
+    }
+
+    /* Footer */
+    footer {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--dim);
+    }
+    footer .foot-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    footer a { color: var(--muted); }
+    footer a:hover { color: var(--text); }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <nav class="nav">
-      <a href="https://907jyj-jung.github.io/">← 907jyj-jung / lab</a>
-      <div>
-        <a href="https://github.com/907jyj-jung/binoracle">GitHub</a> ·
-        <a href="https://github.com/907jyj-jung/binoracle/releases">Releases</a> ·
-        <a href="https://github.com/907jyj-jung/binoracle/blob/main/llms.txt">llms.txt</a> ·
-        <a href="https://github.com/907jyj-jung/binoracle/blob/main/AGENTS.md">AGENTS.md</a>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <h1>bin<span>oracle</span></h1>
+        <span class="badge ok">v0.3.0</span>
+        <span class="badge cyan">0 runtime deps</span>
+        <span class="badge violet">100% client-side</span>
       </div>
-    </nav>
+      <nav class="nav-links" aria-label="Primary links">
+        <a href="https://907jyj-jung.github.io/" target="_blank" rel="noopener noreferrer">&larr; 907jyj-jung.github.io</a>
+        <a href="https://github.com/907jyj-jung/binoracle" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/907jyj-jung/binoracle/releases/tag/v0.3.0" target="_blank" rel="noopener noreferrer">Releases v0.3.0</a>
+        <a href="https://github.com/907jyj-jung/binoracle/blob/main/llms.txt" target="_blank" rel="noopener noreferrer">llms.txt</a>
+        <a href="https://github.com/907jyj-jung/binoracle/blob/main/AGENTS.md" target="_blank" rel="noopener noreferrer">AGENTS.md</a>
+      </nav>
+    </header>
 
-    <div class="hero-top">
-      <h1>binoracle</h1>
-      <span class="ver">v0.2.0</span>
-      <span class="ver" style="color:#7dd3fc;border-color:rgba(56,189,248,0.35);background:rgba(56,189,248,0.1);">0 runtime deps</span>
+    <div class="hero-sub">
+      <div>
+        <strong>Live Browser WASM Reverse Engineering Workbench</strong> —
+        From-scratch WebAssembly 1.0 decoder, symbolic JS lifter, CFG analyzer, BinDiff &amp;
+        <strong>1,000-Vector Native Browser Oracle</strong> (differential equivalence verification with counterexample shrinking).
+      </div>
+      <div class="mono" style="font-size:11px;color:var(--dim);">No server &middot; No CDN &middot; Zero uploads</div>
     </div>
-    <p class="lead">Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover (i32/i64/f64/Linear Memory, CFG, BinDiff & Shrinker).</p>
-    <div class="tags"><span class="tag">reverse-engineering</span><span class="tag">webassembly</span><span class="tag">wasm</span><span class="tag">decompiler</span><span class="tag">cegis</span><span class="tag">differential-fuzzing</span><span class="tag">equivalence-checking</span><span class="tag">binary-analysis</span><span class="tag">elf</span><span class="tag">pe</span></div>
 
-    <div class="cta-row">
-      <a class="btn primary" href="https://github.com/907jyj-jung/binoracle">View Source on GitHub ↗</a>
-      <a class="btn" href="https://github.com/907jyj-jung/binoracle/releases/tag/v0.2.0">Release v0.2.0</a>
-      <a class="btn" href="https://github.com/907jyj-jung/binoracle/blob/main/llms-full.txt">Agent Ingestion (llms-full.txt)</a>
+    <div id="error-banner" class="alert-banner" role="alert">
+      <span id="error-text"></span>
+      <button type="button" class="alert-close" id="error-close">Dismiss</button>
     </div>
 
-    <section class="card"><h2>// Interactive Reverse Engineering Workbench</h2><img class="diagram" src="./workbench-preview.png" alt="BinOracle Reverse Engineering Workbench screenshot" /></section>
+    <div class="workspace">
+      <!-- Sidebar -->
+      <aside class="sidebar">
+        <div class="card">
+          <div class="card-title">
+            <span>.wasm Binaries</span>
+            <span class="subtle" id="case-count">7 built-in</span>
+          </div>
+          <div class="case-list" id="case-list"></div>
 
-    <section class="card">
-      <h2>// Architecture</h2>
-      <img class="diagram" src="./architecture.svg" alt="binoracle architecture diagram" />
-    </section>
+          <div class="drop-zone" id="drop-zone" tabindex="0" role="button" aria-label="Upload local WASM binary">
+            <strong>+ Drop or Click to Load .wasm</strong>
+            <span>Inspected 100% locally in browser memory</span>
+            <input type="file" id="wasm-file-input" accept=".wasm,application/wasm" style="display:none;" />
+          </div>
 
-    <section class="card">
-      <h2>// Quick Start</h2>
-      <pre><code>git clone https://github.com/907jyj-jung/binoracle.git &amp;&amp; cd binoracle &amp;&amp; npm ci &amp;&amp; npm run build &amp;&amp; node dist/cli.js demo</code></pre>
-    </section>
+          <div class="export-selector-box" id="export-selector-box" style="display:none;">
+            <label for="export-select">Module Function / Export</label>
+            <select id="export-select"></select>
+          </div>
+        </div>
+      </aside>
 
-    <section class="card"><h2>// Verified Public API (AST-Extracted)</h2><ul>
-          <li><code>export function diffWasmBinaries(leftBytes: Uint8Array, rightBytes: Uint8Array, vectorCount = 500): BinaryDiffReport</code> <span class="muted">(src/binary-diff.ts)</span></li>
-          <li><code>export class LlmCegisDriver</code> <span class="muted">(src/cegis.ts)</span></li>
-          <li><code>export function runCegisLoop(options: {
-  wasmBytes: Uint8Array;
-  lifted: LiftedFunction;
-  driver: CegisDriver;
-  maxIterations?: number;
-  vectorCount?: number;
-}): Promise&lt;CegisResult&gt;</code> <span class="muted">(src/cegis.ts)</span></li>
-          <li><code>export function buildWasmCfg(fn: WasmFunctionBody): ControlFlowGraph</code> <span class="muted">(src/cfg.ts)</span></li>
-          <li><code>export function renderCfgMermaid(cfg: ControlFlowGraph): string</code> <span class="muted">(src/cfg.ts)</span></li>
-          <li><code>export function renderCfgDot(cfg: ControlFlowGraph): string</code> <span class="muted">(src/cfg.ts)</span></li>
-          <li><code>export function renderCfgSvg(cfg: ControlFlowGraph): string</code> <span class="muted">(src/cfg.ts)</span></li>
-          <li><code>export function assembleSingleExportWasm(options: {
-  exportName: string;
-  paramCount?: number;
-  paramTypes?: WasmValType[];
-  resultType?: WasmValType;
-  extraI32Locals?: number;
-  extraLocals?: WasmValType[];
-  memoryPages?: number;
-  bodyOpcodes: number[];
-}): Uint8Array</code> <span class="muted">(src/demo-binaries.ts)</span></li>
-          <li><code>export function getDemoChallenges(): DemoChallenge[]</code> <span class="muted">(src/demo-binaries.ts)</span></li>
-          <li><code>export function computeShannonEntropy(bytes: Uint8Array): number</code> <span class="muted">(src/forensics.ts)</span></li>
-          <li><code>export function extractAsciiStrings(bytes: Uint8Array, minLen = 4, maxStrings = 30): string[]</code> <span class="muted">(src/forensics.ts)</span></li>
-          <li><code>export function formatHexDump(bytes: Uint8Array, maxBytes = 256): string</code> <span class="muted">(src/forensics.ts)</span></li>
-          <li><code>export function analyzeBinaryForensics(bytes: Uint8Array): BinaryForensicsReport</code> <span class="muted">(src/forensics.ts)</span></li>
-          <li><code>export function handleBinoracleMcp(req: JsonRpcRequest): Promise&lt;Record&lt;string, unknown&gt; | null&gt;</code> <span class="muted">(src/mcp-server.ts)</span></li>
-      </ul></section>
+      <!-- Main Column -->
+      <main class="main-col">
+        <!-- Forensics Strip -->
+        <section class="card" id="forensics-card">
+          <div class="card-title">
+            <span>Binary Forensics &amp; Signature</span>
+            <span class="subtle" id="active-binary-label">Loading...</span>
+          </div>
+          <div class="forensics-grid" id="forensics-grid"></div>
+          <div class="pill-row" id="fingerprint-row"></div>
+          <details class="details-panel" id="details-panel">
+            <summary id="details-summary">Inspect sections, globals, .rodata segments &amp; ASCII strings</summary>
+            <div class="details-body" id="details-body"></div>
+          </details>
+        </section>
+
+        <!-- Tab Navigation -->
+        <div class="tab-bar" role="tablist" aria-label="Workbench Views">
+          <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="decompiler">1. Decompiler &amp; Oracle</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="cfg">2. Control-Flow Graph</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="bindiff">3. BinDiff</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="cegis">4. CEGIS Repair</button>
+        </div>
+
+        <!-- TAB 1: Decompiler & 1,000-Vector Oracle -->
+        <section class="tab-panel active" id="tab-decompiler" role="tabpanel">
+          <div class="card">
+            <div class="card-title">
+              <span>1,000-Vector Native Browser Oracle</span>
+              <span class="subtle">Differential Equivalence Verification</span>
+            </div>
+            <div id="oracle-banner" class="oracle-banner neutral">Waiting for binary...</div>
+            <div id="counterexamples-container"></div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-title">
+                <span>WAT Disassembly</span>
+                <span class="subtle" id="wat-meta"></span>
+              </div>
+              <pre class="code-box" id="wat-box"></pre>
+
+              <div class="card-title" style="margin-top:14px;">
+                <span>Raw Hex Dump</span>
+                <span class="subtle" id="hex-meta"></span>
+              </div>
+              <pre class="code-box hex-box" id="hex-box"></pre>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>Editable Lifted JavaScript Candidate</span>
+                <span class="subtle" id="cand-sig"></span>
+              </div>
+              <textarea class="editor" id="candidate-editor" spellcheck="false" aria-label="Editable JavaScript candidate"></textarea>
+              <div class="btn-row">
+                <button type="button" class="btn btn-primary" id="btn-run-oracle">Run 1,000-Vector Native Browser Oracle</button>
+                <button type="button" class="btn btn-warn" id="btn-inject-bug">Inject Buggy Candidate</button>
+                <button type="button" class="btn" id="btn-reset-lifted">Reset to Lifted JS</button>
+              </div>
+              <div class="helper-text" id="candidate-helper">
+                Executes the real compiled <code>WebAssembly.Instance</code> against your JavaScript function across edge cases and seeded fuzz vectors, checking return values, traps, and linear memory bytes.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: Control-Flow Graph -->
+        <section class="tab-panel" id="tab-cfg" role="tabpanel">
+          <div class="card">
+            <div class="card-title">
+              <span>Control-Flow Graph (SVG)</span>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm" id="cfg-zoom-out">-</button>
+                <span class="mono" style="font-size:11px;color:var(--muted);" id="cfg-zoom-label">100%</span>
+                <button type="button" class="btn btn-sm" id="cfg-zoom-in">+</button>
+                <button type="button" class="btn btn-sm" id="cfg-zoom-reset">Reset</button>
+              </div>
+            </div>
+            <div class="forensics-grid" id="cfg-metrics"></div>
+            <div class="cfg-stage">
+              <div class="cfg-inner" id="cfg-svg-host"></div>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-title">
+                <span>Basic Blocks</span>
+                <span class="subtle" id="cfg-block-count"></span>
+              </div>
+              <div class="table-scroll">
+                <table class="mini-table" id="cfg-blocks-table">
+                  <thead>
+                    <tr><th>ID</th><th>Kind</th><th>Offset</th><th>Instructions</th></tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>Graph Source Export</span>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <button type="button" class="btn btn-sm" id="btn-cfg-mermaid">Mermaid</button>
+                  <button type="button" class="btn btn-sm" id="btn-cfg-dot">DOT</button>
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-cfg-copy">Copy</button>
+                </div>
+              </div>
+              <pre class="code-box" id="cfg-source-box" style="max-height:360px;"></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: BinDiff -->
+        <section class="tab-panel" id="tab-bindiff" role="tabpanel">
+          <div class="card">
+            <div class="card-title">
+              <span>Live Binary Differential Comparison (BinDiff)</span>
+              <span class="subtle">Opcode Bigram Jaccard + 500-Vector Semantic Check</span>
+            </div>
+
+            <div class="btn-row" style="margin-top:0;margin-bottom:12px;">
+              <button type="button" class="btn btn-sm" data-diff-preset="fnv-equiv">Preset: fnv1a_mix vs Equivalent (+0)</button>
+              <button type="button" class="btn btn-sm" data-diff-preset="fnv-div">Preset: fnv1a_mix vs Divergent Prime</button>
+              <button type="button" class="btn btn-sm" data-diff-preset="fnv-arx">Preset: fnv1a_mix vs arx_cipher_round</button>
+              <button type="button" class="btn btn-sm" data-diff-preset="self">Preset: Self-Identical Baseline</button>
+            </div>
+
+            <div class="diff-controls">
+              <div class="diff-side">
+                <label for="diff-left-select">Left Binary (Baseline)</label>
+                <select id="diff-left-select"></select>
+                <div class="btn-row" style="margin-top:8px;">
+                  <label class="btn btn-sm" style="margin:0;text-transform:none;color:var(--text);">
+                    Upload Left .wasm
+                    <input type="file" id="diff-left-file" accept=".wasm,application/wasm" style="display:none;" />
+                  </label>
+                  <span class="mono" style="font-size:10.5px;color:var(--dim);" id="diff-left-meta"></span>
+                </div>
+              </div>
+              <div class="diff-side">
+                <label for="diff-right-select">Right Binary (Target)</label>
+                <select id="diff-right-select"></select>
+                <div class="btn-row" style="margin-top:8px;">
+                  <label class="btn btn-sm" style="margin:0;text-transform:none;color:var(--text);">
+                    Upload Right .wasm
+                    <input type="file" id="diff-right-file" accept=".wasm,application/wasm" style="display:none;" />
+                  </label>
+                  <span class="mono" style="font-size:10.5px;color:var(--dim);" id="diff-right-meta"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="btn-row" style="margin-top:0;">
+              <button type="button" class="btn btn-primary" id="btn-run-diff">Run BinDiff (500-Vector Semantic Check)</button>
+            </div>
+          </div>
+
+          <div class="card" id="diff-result-card">
+            <div class="card-title">
+              <span>Diff Report</span>
+              <span class="subtle" id="diff-status-label">Ready</span>
+            </div>
+            <div class="forensics-grid" id="diff-summary-grid"></div>
+            <div id="diff-extra-note"></div>
+            <div class="table-scroll" style="margin-top:10px;">
+              <table class="mini-table" id="diff-functions-table">
+                <thead>
+                  <tr>
+                    <th>Function</th>
+                    <th>Status</th>
+                    <th>Opcode Bigram Sim</th>
+                    <th>Instr Delta</th>
+                    <th>Semantic Equivalence</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div id="diff-counterexample-box"></div>
+          </div>
+        </section>
+
+        <!-- TAB 4: CEGIS Repair -->
+        <section class="tab-panel" id="tab-cegis" role="tabpanel">
+          <div class="two-col">
+            <!-- Offline Simulated Demo -->
+            <div class="card">
+              <div class="card-title">
+                <span>Offline CEGIS Repair Demo</span>
+                <span class="badge amber">Simulated Offline Demo (no API key required)</span>
+              </div>
+              <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px;">
+                Runs the <strong>live native browser oracle</strong> on a buggy candidate to find and shrink a minimal counterexample, applies a <strong>pre-authored offline repair snippet</strong> (no LLM call is made), and re-runs the live oracle to verify <strong>1000/1000</strong> behavioral equivalence.
+              </p>
+              <div class="btn-row" style="margin-top:0;">
+                <button type="button" class="btn btn-ok" id="btn-cegis-offline">Run Simulated Offline CEGIS Demo</button>
+              </div>
+              <div id="cegis-offline-output"></div>
+            </div>
+
+            <!-- BYOK Live LLM -->
+            <div class="card">
+              <div class="card-title">
+                <span>BYOK Live LLM Repair</span>
+                <span class="badge cyan">Optional &middot; Key Stays in Memory</span>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="byok-provider">Provider &amp; Model</label>
+                  <select id="byok-provider">
+                    <option value="grok">xAI Grok (grok-4.7)</option>
+                    <option value="openai">OpenAI (gpt-4.1)</option>
+                    <option value="anthropic">Anthropic (claude-sonnet-4-5)</option>
+                    <option value="gemini">Gemini (gemini-2.5-pro)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="byok-max-iter">Max Iterations</label>
+                  <select id="byok-max-iter">
+                    <option value="1">1 iteration</option>
+                    <option value="2">2 iterations</option>
+                    <option value="3" selected>3 iterations</option>
+                    <option value="4">4 iterations</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field" style="margin-bottom:8px;">
+                <label for="byok-api-key">API Key (stays in browser memory only)</label>
+                <input type="password" id="byok-api-key" autocomplete="off" spellcheck="false" placeholder="Paste provider API key (never saved or logged)" />
+              </div>
+              <div class="helper-text" id="byok-endpoint-note">
+                Sends lifted WAT disassembly + shrunk counterexample directly from your browser to the selected provider (Gemini authenticates via the <code>x-goog-api-key</code> HTTP header, not a URL query parameter). Some providers (e.g. Anthropic) may require a CORS-enabled proxy for direct browser calls.
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-primary" id="btn-cegis-byok">Run Live BYOK CEGIS Repair</button>
+                <button type="button" class="btn" id="btn-byok-clear">Clear Key</button>
+              </div>
+              <div id="cegis-byok-output"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
 
     <footer>
-      <span>binoracle · MIT License</span>
-      <span>Built by <a href="https://github.com/907jyj-jung">@907jyj-jung</a></span>
+      <span>binoracle v0.3.0 &middot; MIT License &middot; 0 runtime dependencies &middot; Browser-native ESM</span>
+      <div class="foot-links">
+        <a href="https://github.com/907jyj-jung/binoracle" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/907jyj-jung/binoracle/releases/tag/v0.3.0" target="_blank" rel="noopener noreferrer">Releases (v0.3.0)</a>
+        <a href="https://github.com/907jyj-jung/binoracle/blob/main/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">ARCHITECTURE.md</a>
+        <a href="https://github.com/907jyj-jung/binoracle/blob/main/THREAT_MODEL.md" target="_blank" rel="noopener noreferrer">THREAT_MODEL.md</a>
+        <a href="https://github.com/907jyj-jung/binoracle/blob/main/llms.txt" target="_blank" rel="noopener noreferrer">llms.txt</a>
+        <a href="https://github.com/907jyj-jung/binoracle/blob/main/AGENTS.md" target="_blank" rel="noopener noreferrer">AGENTS.md</a>
+        <a href="https://907jyj-jung.github.io/" target="_blank" rel="noopener noreferrer">907jyj-jung.github.io</a>
+      </div>
     </footer>
   </div>
+
+  <script type="module">
+    import { getDemoChallenges, assembleSingleExportWasm } from "./engine/demo-binaries.js";
+    import { analyzeBinaryForensics, formatHexDump } from "./engine/forensics.js";
+    import { decodeWasmModule } from "./engine/wasm-decoder.js";
+    import { liftWasmFunction, isSafeJsIdent } from "./engine/wasm-lifter.js";
+    import { buildWasmCfg, renderCfgSvg, renderCfgMermaid, renderCfgDot } from "./engine/cfg.js";
+    import { proveWasmEquivalenceBrowser } from "./engine/browser-oracle.js";
+    import { diffWasmBinaries } from "./engine/binary-diff.js";
+
+    const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+    const BUILTIN_CHALLENGES = getDemoChallenges();
+
+    function buildSyntheticDiffVariants() {
+      const fnv = BUILTIN_CHALLENGES.find((c) => c.id === "fnv1a-hash");
+      const equiv = assembleSingleExportWasm({
+        exportName: "fnv1a_mix",
+        paramCount: 2,
+        bodyOpcodes: [
+          0x20, 0x00,
+          0x20, 0x01,
+          0x41, 0xff, 0x01,
+          0x71,
+          0x73,
+          0x41, 0x93, 0x83, 0x80, 0x08,
+          0x6c,
+          0x41, 0x00,
+          0x6a,
+        ],
+      });
+      // FNV-1a prime 16777619 -> 16777620 (0x94, 0x83, 0x80, 0x08 in LEB128)
+      const divergent = assembleSingleExportWasm({
+        exportName: "fnv1a_mix",
+        paramCount: 2,
+        bodyOpcodes: [
+          0x20, 0x00,
+          0x20, 0x01,
+          0x41, 0xff, 0x01,
+          0x71,
+          0x73,
+          0x41, 0x94, 0x83, 0x80, 0x08,
+          0x6c,
+        ],
+      });
+      return [
+        {
+          id: "variant-fnv-equiv",
+          exportName: "fnv1a_mix",
+          title: "fnv1a_mix [Equivalent +0 Identity Variant]",
+          description: "Synthetic variant appending i32.const 0; i32.add to test semantic equivalence.",
+          wasmBytes: equiv,
+          isVariant: true,
+        },
+        {
+          id: "variant-fnv-div",
+          exportName: "fnv1a_mix",
+          title: "fnv1a_mix [Divergent Prime 16777620 Variant]",
+          description: "Synthetic variant changing FNV prime by +1 to trigger counterexample shrinking.",
+          wasmBytes: divergent,
+          isVariant: true,
+        },
+      ];
+    }
+
+    const DIFF_VARIANTS = buildSyntheticDiffVariants();
+
+    const state = {
+      items: BUILTIN_CHALLENGES.map((c) => ({ ...c, isCustom: false })),
+      customSeq: 1,
+      activeId: null,
+      activeExportName: null,
+      activeDecoded: null,
+      activeForensics: null,
+      activeFn: null,
+      activeLifted: null,
+      activeCfg: null,
+      activeProof: null,
+      activeCandidate: "",
+      activeTab: "decompiler",
+      cfgZoom: 1,
+      cfgSourceMode: "mermaid",
+      diffLeftId: "fnv1a-hash",
+      diffRightId: "variant-fnv-equiv",
+      diffCustomLeft: null,
+      diffCustomRight: null,
+      diffComputed: false,
+      byokRunning: false,
+    };
+
+    // Strict HTML escaping for every untrusted string
+    function esc(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function showError(msg) {
+      const banner = document.getElementById("error-banner");
+      document.getElementById("error-text").textContent = msg;
+      banner.classList.add("visible");
+    }
+
+    function hideError() {
+      document.getElementById("error-banner").classList.remove("visible");
+    }
+
+    function getItemById(id) {
+      return (
+        state.items.find((x) => x.id === id) ||
+        DIFF_VARIANTS.find((x) => x.id === id) ||
+        null
+      );
+    }
+
+    function safeCfgLabel(name) {
+      const s = String(name || "func").replace(/[^A-Za-z0-9_.:$-]/g, "_");
+      return s.slice(0, 64) || "func";
+    }
+
+    function sanitizeSvg(svgMarkup) {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(svgMarkup, "image/svg+xml");
+      const root = doc.documentElement;
+      if (!root || root.nodeName.toLowerCase() !== "svg") {
+        return "";
+      }
+      const forbiddenTags = new Set(["script", "foreignobject", "iframe", "object", "embed", "style"]);
+      const walk = (el) => {
+        for (const child of Array.from(el.children)) {
+          if (forbiddenTags.has(child.nodeName.toLowerCase())) {
+            child.remove();
+            continue;
+          }
+          for (const attr of Array.from(child.attributes)) {
+            const lname = attr.name.toLowerCase();
+            if (lname.startsWith("on") || ((lname === "href" || lname === "xlink:href") && !attr.value.startsWith("#"))) {
+              child.removeAttribute(attr.name);
+            }
+          }
+          walk(child);
+        }
+      };
+      for (const attr of Array.from(root.attributes)) {
+        if (attr.name.toLowerCase().startsWith("on")) root.removeAttribute(attr.name);
+      }
+      walk(root);
+      return new XMLSerializer().serializeToString(root);
+    }
+
+    function stripCodeFences(raw) {
+      const m = /```(?:js|javascript|ts|typescript)?\s*([\s\S]*?)\s*```/i.exec(String(raw || "").trim());
+      return (m && m[1] ? m[1] : String(raw || "")).trim();
+    }
+
+    function mutateCandidateForDemoBug(sourceCode) {
+      const rules = [
+        [/Math\.imul\(([^,]+),\s*([^)]+)\)/, "(($1) * ($2))"],
+        [/>>>\s*/g, ">> "],
+        [/BigInt\.asUintN\(64,\s*([^)]+)\)\s*>>/g, "($1) >>"],
+        [/\s*\^\s*0x5a\b/i, ""],
+        [/\s*\+\s*1\b/, " + 2"],
+        [/\s*\|\s*0\b/, ""],
+      ];
+      for (const [re, rep] of rules) {
+        if (re.test(sourceCode)) {
+          return sourceCode.replace(re, rep);
+        }
+      }
+      return sourceCode.replace(/return\s+([^;]+);/, "return (($1) ^ 1);");
+    }
+
+    function getTrapStatus(proof) {
+      if (!proof || !proof.counterexamples) return { label: "N/A", cls: "badge" };
+      const hasTrapDiv = proof.counterexamples.some(
+        (c) => String(c.expectedWasm).startsWith("TRAP") || String(c.actualCandidate).startsWith("TRAP"),
+      );
+      if (hasTrapDiv) return { label: "Trap Divergence", cls: "badge red" };
+      if (proof.equivalent) return { label: "Trap-Equiv Checked", cls: "badge ok" };
+      return { label: "No Trap Mismatch", cls: "badge" };
+    }
+
+    function getMemStatus(proof, usesMemory) {
+      if (!usesMemory) return { label: "Memory: N/A", cls: "badge" };
+      const hasMemDiv = (proof?.counterexamples || []).some((c) => Boolean(c.memoryDivergence));
+      if (hasMemDiv) return { label: "Memory: DIVERGED", cls: "badge red" };
+      if (proof?.equivalent) return { label: "Memory: Verified", cls: "badge ok" };
+      return { label: "Memory: Checked", cls: "badge amber" };
+    }
+
+    function renderCounterexamples(counterexamples) {
+      if (!counterexamples || counterexamples.length === 0) return "";
+      return (
+        '<div class="ce-list">' +
+        counterexamples
+          .map((c) => {
+            const inputs = esc((c.inputs || []).join(", "));
+            const shrunk = c.shrunkFrom
+              ? ' <span class="shrunk">[shrunk from (' + esc(c.shrunkFrom.join(", ")) + ")]</span>"
+              : "";
+            const mem = c.memoryDivergence
+              ? '<div class="memdiff">Memory divergence @ offset 0x' +
+                esc(c.memoryDivergence.offset.toString(16)) +
+                ": WASM=0x" +
+                esc(c.memoryDivergence.expectedByte.toString(16).padStart(2, "0")) +
+                " vs Candidate=0x" +
+                esc(c.memoryDivergence.actualByte.toString(16).padStart(2, "0")) +
+                "</div>"
+              : "";
+            return (
+              '<div class="ce-card">' +
+              "<div><strong>Input (" + inputs + ")</strong>" + shrunk +
+              " &rArr; WASM=<strong>" + esc(c.expectedWasm) +
+              "</strong> vs Candidate=<strong>" + esc(c.actualCandidate) + "</strong></div>" +
+              mem +
+              '<div class="hint">Hint: ' + esc(c.diagnosticHint) + "</div>" +
+              "</div>"
+            );
+          })
+          .join("") +
+        "</div>"
+      );
+    }
+
+    function renderSidebar() {
+      const list = document.getElementById("case-list");
+      const customCount = state.items.filter((x) => x.isCustom).length;
+      document.getElementById("case-count").textContent =
+        BUILTIN_CHALLENGES.length + " built-in" + (customCount ? " + " + customCount + " local" : "");
+
+      list.innerHTML = state.items
+        .map((item) => {
+          const isActive = item.id === state.activeId;
+          const badges = [];
+          try {
+            const mod = decodeWasmModule(item.wasmBytes);
+            const hasI64 = mod.functions.some(
+              (f) => f.signature.params.includes("i64") || f.signature.results.includes("i64"),
+            );
+            if (hasI64) badges.push('<span class="mini-tag i64">i64</span>');
+            if (mod.hasMemory) badges.push('<span class="mini-tag mem">MEM</span>');
+            if (mod.globals.length > 0) badges.push('<span class="mini-tag rodata">G:' + mod.globals.length + "</span>");
+            if (mod.dataSegments.length > 0) badges.push('<span class="mini-tag rodata">.rodata</span>');
+            if (mod.functions.length > 1) badges.push('<span class="mini-tag">' + mod.functions.length + " fns</span>");
+          } catch {
+            // ignore preview decode errors for sidebar pills
+          }
+          if (item.isCustom) badges.unshift('<span class="mini-tag custom">LOCAL</span>');
+
+          const shortTitle = item.title.length > 68 ? item.title.slice(0, 65) + "..." : item.title;
+          return (
+            '<button type="button" class="case-btn' + (isActive ? " active" : "") + '" data-id="' + esc(item.id) + '">' +
+            '<div class="case-head"><span class="case-name">' + esc(item.exportName) + "()</span></div>" +
+            '<div class="case-title">' + esc(shortTitle) + "</div>" +
+            (badges.length ? '<div class="case-tags">' + badges.join("") + "</div>" : "") +
+            "</button>"
+          );
+        })
+        .join("");
+
+      list.querySelectorAll(".case-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.getAttribute("data-id");
+          if (id) selectBinary(id);
+        });
+      });
+
+      populateDiffSelectors();
+    }
+
+    function renderExportSelector(mod) {
+      const box = document.getElementById("export-selector-box");
+      const sel = document.getElementById("export-select");
+      if (!mod || mod.functions.length <= 1) {
+        box.style.display = "none";
+        return;
+      }
+      box.style.display = "block";
+      sel.innerHTML = mod.functions
+        .map((f) => {
+          const name = f.exportName || "func_" + f.index;
+          const sig = "(" + f.signature.params.join(", ") + ") -> " + (f.signature.results.join(", ") || "void");
+          const kindTag = f.exportName ? "export" : "internal";
+          return (
+            '<option value="' + esc(name) + '"' + (name === state.activeExportName ? " selected" : "") + ">" +
+            esc(name) + " " + esc(sig) + " [" + kindTag + "]</option>"
+          );
+        })
+        .join("");
+    }
+
+    function renderForensics() {
+      const f = state.activeForensics;
+      const mod = state.activeDecoded;
+      const lifted = state.activeLifted;
+      const item = getItemById(state.activeId);
+      if (!f || !mod) return;
+
+      document.getElementById("active-binary-label").textContent =
+        (item ? item.title : "") + (item?.isCustom ? " (Local File)" : "");
+
+      const memExport = mod.hasMemory ? (mod.memoryExportName || "memory") : "none";
+      const metrics = [
+        { k: "Format", v: f.format + " (" + (f.architecture || "wasm32") + ")" },
+        { k: "Size", v: f.fileSize.toLocaleString() + " bytes" },
+        { k: "Entropy", v: f.overallEntropy + " bits/B" },
+        { k: "SHA-256", v: f.sha256.slice(0, 16) + "...", title: f.sha256 },
+        { k: "Sections", v: String(mod.sections.length) },
+        { k: "Globals", v: String(mod.globals.length) },
+        { k: "Data Segs", v: String(mod.dataSegments.length) },
+        { k: "Memory", v: mod.hasMemory ? "Export: " + memExport : "None" },
+      ];
+
+      document.getElementById("forensics-grid").innerHTML = metrics
+        .map(
+          (m) =>
+            '<div class="metric-box"' + (m.title ? ' title="' + esc(m.title) + '"' : "") + ">" +
+            '<div class="metric-label">' + esc(m.k) + "</div>" +
+            '<div class="metric-val">' + esc(m.v) + "</div></div>",
+        )
+        .join("");
+
+      const pills = [];
+      if (lifted && lifted.fingerprints.length > 0) {
+        for (const fp of lifted.fingerprints) {
+          pills.push(
+            '<span class="fp-pill" title="' + esc(fp.evidence) + '">' +
+              esc(fp.algorithm) + " (" + esc(fp.confidence) + ")</span>",
+          );
+        }
+      } else {
+        pills.push('<span class="badge">No canonical crypto/hash signature matched</span>');
+      }
+      if (lifted && lifted.usesMemory) {
+        pills.push('<span class="badge amber">Linear Memory Active</span>');
+      }
+      if (mod.globals.length > 0) {
+        pills.push('<span class="badge ok">Section 6 Globals: ' + mod.globals.length + "</span>");
+      }
+      if (mod.dataSegments.length > 0) {
+        pills.push('<span class="badge ok">Section 11 .rodata: ' + mod.dataSegments.length + "</span>");
+      }
+      document.getElementById("fingerprint-row").innerHTML = pills.join("");
+
+      // Details table: sections, globals, data segments, ASCII strings
+      const secRows = mod.sections
+        .map(
+          (s) =>
+            "<tr><td>" + esc(s.name) + "</td><td>0x" + s.offset.toString(16) + "</td><td>" +
+            s.size + " B</td><td>" + s.entropy + "</td></tr>",
+        )
+        .join("");
+      const globRows = mod.globals
+        .map(
+          (g) =>
+            "<tr><td>global[" + g.index + "]</td><td>" + esc(g.valType) + "</td><td>" +
+            (g.mutable ? "mut" : "const") + "</td><td>" + esc(g.initValue) + "</td></tr>",
+        )
+        .join("");
+      const dataRows = mod.dataSegments
+        .map((d, idx) => {
+          const preview = Array.from(d.bytes.slice(0, 16))
+            .map((b) => b.toString(16).padStart(2, "0"))
+            .join(" ");
+          return (
+            "<tr><td>seg[" + idx + "]</td><td>" + (d.passive ? "passive" : "0x" + d.offset.toString(16)) +
+            "</td><td>" + d.bytes.length + " B</td><td class='mono'>" + esc(preview) +
+            (d.bytes.length > 16 ? " ..." : "") + "</td></tr>"
+          );
+        })
+        .join("");
+      const stringsHtml = f.stringsSample.length
+        ? f.stringsSample.slice(0, 20).map((s) => '<span class="mini-tag">' + esc(s) + "</span>").join(" ")
+        : '<span class="subtle" style="color:var(--dim);font-size:11px;">No ASCII strings (&ge;4 chars)</span>';
+
+      document.getElementById("details-body").innerHTML =
+        '<div><div class="metric-label" style="margin-bottom:4px;">WASM Sections (' + mod.sections.length + ')</div>' +
+        '<div class="table-scroll"><table class="mini-table"><thead><tr><th>Name</th><th>Offset</th><th>Size</th><th>Entropy</th></tr></thead><tbody>' +
+        (secRows || '<tr><td colspan="4" style="color:var(--dim);">None</td></tr>') +
+        "</tbody></table></div></div>" +
+        '<div><div class="metric-label" style="margin-bottom:4px;">Globals (' + mod.globals.length + ") &amp; Data Segments (" + mod.dataSegments.length + ')</div>' +
+        '<div class="table-scroll"><table class="mini-table"><thead><tr><th>Global</th><th>Type</th><th>Mut</th><th>Init</th></tr></thead><tbody>' +
+        (globRows || '<tr><td colspan="4" style="color:var(--dim);">No globals</td></tr>') +
+        "</tbody></table></div>" +
+        '<div class="table-scroll" style="margin-top:8px;"><table class="mini-table"><thead><tr><th>Data</th><th>Addr</th><th>Size</th><th>Hex Preview</th></tr></thead><tbody>' +
+        (dataRows || '<tr><td colspan="4" style="color:var(--dim);">No .rodata segments</td></tr>') +
+        "</tbody></table></div></div>" +
+        '<div style="grid-column:1 / -1;"><div class="metric-label" style="margin-bottom:4px;">ASCII Strings (' + f.stringsSample.length + ')</div>' +
+        '<div class="pill-row">' + stringsHtml + "</div></div>";
+    }
+
+    function renderOracleBanner(proof) {
+      const banner = document.getElementById("oracle-banner");
+      const ceHost = document.getElementById("counterexamples-container");
+      if (!proof) {
+        banner.className = "oracle-banner neutral";
+        banner.innerHTML = "<span>No exported function available to execute in WebAssembly.Instance.</span>";
+        ceHost.innerHTML = "";
+        return;
+      }
+
+      const memStatus = getMemStatus(proof, Boolean(proof.usesMemory || state.activeLifted?.usesMemory));
+      const trapStatus = getTrapStatus(proof);
+      const cls = proof.equivalent ? "oracle-banner ok" : "oracle-banner fail";
+      const headline = proof.equivalent
+        ? "EQUIVALENT &mdash; " + proof.passedVectors + "/" + proof.vectorsTested + " vectors matched bit-for-bit"
+        : "DIVERGENCE DETECTED &mdash; " + proof.passedVectors + "/" + proof.vectorsTested + " passed (" + proof.counterexamples.length + " shrunk counterexample(s))";
+
+      banner.className = cls;
+      banner.innerHTML =
+        "<span>" + headline + "</span>" +
+        '<span class="oracle-meta">' +
+        '<span class="badge">' + esc(proof.durationMs) + " ms</span>" +
+        '<span class="' + memStatus.cls + '">' + esc(memStatus.label) + "</span>" +
+        '<span class="' + trapStatus.cls + '">' + esc(trapStatus.label) + "</span>" +
+        "</span>";
+
+      ceHost.innerHTML = renderCounterexamples(proof.counterexamples);
+    }
+
+    function renderDecompilerTab() {
+      const item = getItemById(state.activeId);
+      const lifted = state.activeLifted;
+      const fn = state.activeFn;
+      if (!item) return;
+
+      document.getElementById("hex-box").textContent = formatHexDump(item.wasmBytes, 512);
+      document.getElementById("hex-meta").textContent =
+        Math.min(item.wasmBytes.length, 512) + " / " + item.wasmBytes.length + " bytes shown";
+
+      if (!lifted || !fn) {
+        document.getElementById("wat-box").textContent = "(No decodable function bodies in this module.)";
+        document.getElementById("wat-meta").textContent = "";
+        document.getElementById("cand-sig").textContent = "";
+        document.getElementById("candidate-editor").value = "";
+        renderOracleBanner(null);
+        return;
+      }
+
+      document.getElementById("wat-box").textContent = lifted.disassembly;
+      document.getElementById("wat-meta").textContent =
+        fn.instructions.length + " instructions · " + fn.rawCodeBytes + " code bytes";
+      document.getElementById("cand-sig").textContent =
+        lifted.exportName + "(" + lifted.paramTypes.join(", ") + (lifted.usesMemory ? ", mem" : "") + ") -> " + lifted.returnType;
+      document.getElementById("candidate-editor").value = state.activeCandidate;
+
+      const isExported = Boolean(fn.exportName);
+      document.getElementById("btn-run-oracle").disabled = !isExported;
+      document.getElementById("btn-inject-bug").disabled = !isExported;
+      document.getElementById("candidate-helper").innerHTML = isExported
+        ? "Executes the real compiled <code>WebAssembly.Instance</code> against your JavaScript function across edge cases and seeded fuzz vectors, checking return values, traps, and linear memory bytes."
+        : "This function is not exported by the WASM module, so the browser oracle cannot invoke it directly. Choose an exported function from the sidebar selector if available.";
+
+      renderOracleBanner(state.activeProof);
+    }
+
+    function renderCfgTab() {
+      const cfg = state.activeCfg;
+      const svgHost = document.getElementById("cfg-svg-host");
+      const metricsHost = document.getElementById("cfg-metrics");
+      const tbody = document.querySelector("#cfg-blocks-table tbody");
+
+      if (!cfg) {
+        svgHost.innerHTML = '<div class="mono" style="color:var(--dim);padding:16px;">No function selected.</div>';
+        metricsHost.innerHTML = "";
+        tbody.innerHTML = "";
+        document.getElementById("cfg-source-box").textContent = "";
+        return;
+      }
+
+      const items = [
+        { k: "Blocks", v: String(cfg.blocks.length) },
+        { k: "Edges", v: String(cfg.edges.length) },
+        { k: "Branches", v: String(cfg.branchCount) },
+        { k: "Loops", v: String(cfg.loopCount) },
+        { k: "Cyclomatic", v: String(cfg.cyclomaticComplexity) },
+        { k: "Mem Ops", v: String(cfg.memoryOpCount) },
+        { k: "Max Depth", v: String(cfg.maxNestingDepth) },
+      ];
+      metricsHost.innerHTML = items
+        .map(
+          (m) =>
+            '<div class="metric-box"><div class="metric-label">' + esc(m.k) +
+            '</div><div class="metric-val">' + esc(m.v) + "</div></div>",
+        )
+        .join("");
+
+      const rawSvg = renderCfgSvg(cfg);
+      svgHost.innerHTML = sanitizeSvg(rawSvg);
+      applyCfgZoom();
+
+      document.getElementById("cfg-block-count").textContent = cfg.blocks.length + " block(s)";
+      tbody.innerHTML = cfg.blocks
+        .map(
+          (b) =>
+            "<tr><td><strong>" + esc(b.id) + "</strong></td>" +
+            '<td><span class="mini-tag">' + esc(b.kind) + "</span></td>" +
+            "<td>0x" + b.startOffset.toString(16) + "&ndash;0x" + b.endOffset.toString(16) + "</td>" +
+            '<td class="mono">' + esc(b.instructions.slice(0, 6).join("; ")) +
+            (b.instructions.length > 6 ? " (+" + (b.instructions.length - 6) + " ops)" : "") + "</td></tr>",
+        )
+        .join("");
+
+      renderCfgSource();
+    }
+
+    function applyCfgZoom() {
+      const inner = document.getElementById("cfg-svg-host");
+      const pct = Math.round(state.cfgZoom * 100);
+      document.getElementById("cfg-zoom-label").textContent = pct + "%";
+      inner.style.transform = state.cfgZoom === 1 ? "none" : "scale(" + state.cfgZoom + ")";
+      inner.style.width = state.cfgZoom === 1 ? "100%" : Math.max(540, Math.round(540 * state.cfgZoom)) + "px";
+    }
+
+    function renderCfgSource() {
+      if (!state.activeCfg) return;
+      const box = document.getElementById("cfg-source-box");
+      box.textContent =
+        state.cfgSourceMode === "dot"
+          ? renderCfgDot(state.activeCfg)
+          : renderCfgMermaid(state.activeCfg);
+      document.getElementById("btn-cfg-mermaid").className =
+        state.cfgSourceMode === "mermaid" ? "btn btn-sm btn-primary" : "btn btn-sm";
+      document.getElementById("btn-cfg-dot").className =
+        state.cfgSourceMode === "dot" ? "btn btn-sm btn-primary" : "btn btn-sm";
+    }
+
+    function runLiveOracle(candidateCode) {
+      const item = getItemById(state.activeId);
+      const fn = state.activeFn;
+      const lifted = state.activeLifted;
+      if (!item || !fn || !lifted || !fn.exportName) return null;
+
+      try {
+        return proveWasmEquivalenceBrowser({
+          wasmBytes: item.wasmBytes,
+          exportName: lifted.exportName,
+          paramCount: lifted.params.length,
+          paramTypes: lifted.paramTypes,
+          resultType: fn.signature.results[0],
+          candidateCode,
+          vectorCount: 1000,
+          shrink: true,
+        });
+      } catch (err) {
+        return {
+          functionName: lifted.exportName,
+          vectorsTested: 0,
+          passedVectors: 0,
+          equivalent: false,
+          usesMemory: lifted.usesMemory,
+          durationMs: 0,
+          counterexamples: [
+            {
+              inputs: [],
+              expectedWasm: 0,
+              actualCandidate: err instanceof Error ? err.message : String(err),
+              diagnosticHint: "Oracle instantiation or execution failed.",
+            },
+          ],
+        };
+      }
+    }
+
+    function selectBinary(id, requestedExportName = null) {
+      hideError();
+      const item = getItemById(id);
+      if (!item) return;
+
+      let mod;
+      let forensics;
+      try {
+        forensics = analyzeBinaryForensics(item.wasmBytes);
+        mod = decodeWasmModule(item.wasmBytes);
+        forensics.sections = mod.sections;
+      } catch (err) {
+        showError("Failed to decode WASM binary \"" + item.exportName + "\": " + (err instanceof Error ? err.message : String(err)));
+        return;
+      }
+
+      state.activeId = item.id;
+      state.activeForensics = forensics;
+      state.activeDecoded = mod;
+
+      let fn = null;
+      if (requestedExportName) {
+        fn = mod.functions.find((f) => (f.exportName || "func_" + f.index) === requestedExportName) || null;
+      }
+      if (!fn) {
+        fn =
+          mod.functions.find((f) => f.exportName === item.exportName) ||
+          mod.functions.find((f) => Boolean(f.exportName)) ||
+          mod.functions[0] ||
+          null;
+      }
+
+      state.activeFn = fn;
+      state.activeExportName = fn ? (fn.exportName || "func_" + fn.index) : null;
+
+      if (fn) {
+        state.activeLifted = liftWasmFunction(fn, mod);
+        const safeFn = { ...fn, exportName: safeCfgLabel(state.activeExportName) };
+        state.activeCfg = buildWasmCfg(safeFn);
+        state.activeCandidate = state.activeLifted.sourceCode;
+        const canAutoRun =
+          typeof fn.exportName === "string" &&
+          isSafeJsIdent(fn.exportName) &&
+          state.activeLifted.exportName === fn.exportName;
+        state.activeProof = canAutoRun
+          ? runLiveOracle(state.activeCandidate)
+          : fn.exportName
+            ? {
+                functionName: state.activeLifted.exportName,
+                vectorsTested: 0,
+                passedVectors: 0,
+                equivalent: false,
+                usesMemory: state.activeLifted.usesMemory,
+                durationMs: 0,
+                counterexamples: [
+                  {
+                    inputs: [],
+                    expectedWasm: 0,
+                    actualCandidate:
+                      "Skipped auto-execution: raw WASM export name is not a safe JS identifier",
+                    diagnosticHint:
+                      "Export name was sanitized to `" +
+                      state.activeLifted.exportName +
+                      "` to prevent JavaScript injection.",
+                  },
+                ],
+              }
+            : null;
+      } else {
+        state.activeLifted = null;
+        state.activeCfg = null;
+        state.activeCandidate = "";
+        state.activeProof = null;
+      }
+
+      // Reset CEGIS outputs when switching binaries
+      document.getElementById("cegis-offline-output").innerHTML = "";
+      document.getElementById("cegis-byok-output").innerHTML = "";
+
+      renderSidebar();
+      renderExportSelector(mod);
+      renderForensics();
+      renderDecompilerTab();
+      renderCfgTab();
+    }
+
+    async function readAndValidateWasmFile(file) {
+      if (!file) return null;
+      if (file.size === 0) throw new Error("File \"" + file.name + "\" is empty.");
+      if (file.size > MAX_UPLOAD_BYTES) {
+        throw new Error("File \"" + file.name + "\" exceeds 10 MB safety limit (" + file.size.toLocaleString() + " bytes).");
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (
+        bytes.length < 8 ||
+        bytes[0] !== 0x00 ||
+        bytes[1] !== 0x61 ||
+        bytes[2] !== 0x73 ||
+        bytes[3] !== 0x6d
+      ) {
+        throw new Error("Invalid WebAssembly binary: \"" + file.name + "\" is missing the \\0asm magic header (00 61 73 6d).");
+      }
+      // Validate syntax & decode
+      const mod = decodeWasmModule(bytes);
+      return { bytes, mod };
+    }
+
+    async function handleSidebarUpload(file) {
+      hideError();
+      try {
+        const res = await readAndValidateWasmFile(file);
+        if (!res) return;
+        const { bytes, mod } = res;
+        const firstExport = mod.functions.find((f) => f.exportName)?.exportName || mod.functions[0]?.exportName || file.name;
+        const id = "custom-" + state.customSeq++;
+        state.items.unshift({
+          id,
+          exportName: firstExport,
+          title: "Uploaded: " + file.name + " (" + mod.functions.length + " fn(s))",
+          description: "Local WebAssembly binary inspected 100% client-side.",
+          wasmBytes: bytes,
+          isCustom: true,
+        });
+        selectBinary(id);
+      } catch (err) {
+        showError(err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    // BinDiff helpers
+    function populateDiffSelectors() {
+      const options = [
+        ...state.items.map((x) => ({
+          id: x.id,
+          label: (x.isCustom ? "[LOCAL] " : "") + x.exportName + " — " + x.title.slice(0, 42),
+        })),
+        ...DIFF_VARIANTS.map((v) => ({ id: v.id, label: "[VARIANT] " + v.title })),
+      ];
+      if (state.diffCustomLeft) {
+        options.unshift({ id: "__custom_left__", label: "[UPLOADED] " + state.diffCustomLeft.name });
+      }
+      if (state.diffCustomRight) {
+        options.unshift({ id: "__custom_right__", label: "[UPLOADED] " + state.diffCustomRight.name });
+      }
+
+      const leftSel = document.getElementById("diff-left-select");
+      const rightSel = document.getElementById("diff-right-select");
+      const htmlFor = (selected) =>
+        options
+          .map(
+            (o) =>
+              '<option value="' + esc(o.id) + '"' + (o.id === selected ? " selected" : "") + ">" +
+              esc(o.label) + "</option>",
+          )
+          .join("");
+      leftSel.innerHTML = htmlFor(state.diffLeftId);
+      rightSel.innerHTML = htmlFor(state.diffRightId);
+    }
+
+    function resolveDiffBytes(id, side) {
+      if (id === "__custom_left__" && state.diffCustomLeft) return state.diffCustomLeft;
+      if (id === "__custom_right__" && state.diffCustomRight) return state.diffCustomRight;
+      const item = getItemById(id);
+      if (item) return { name: item.exportName, bytes: item.wasmBytes };
+      return side === "left" && state.diffCustomLeft ? state.diffCustomLeft : null;
+    }
+
+    function statusBadgeHtml(status) {
+      const map = {
+        identical: { cls: "badge ok", text: "identical" },
+        modified_equivalent: { cls: "badge cyan", text: "modified_equivalent" },
+        modified_divergent: { cls: "badge red", text: "modified_divergent" },
+        added: { cls: "badge violet", text: "added" },
+        removed: { cls: "badge amber", text: "removed" },
+      };
+      const entry = map[status] || { cls: "badge", text: status };
+      return '<span class="' + entry.cls + '">' + esc(entry.text) + "</span>";
+    }
+
+    function runBinDiff() {
+      hideError();
+      const left = resolveDiffBytes(state.diffLeftId, "left");
+      const right = resolveDiffBytes(state.diffRightId, "right");
+      if (!left || !right) {
+        showError("Select valid Left and Right .wasm binaries to compare.");
+        return;
+      }
+
+      document.getElementById("diff-left-meta").textContent = left.bytes.length + " B";
+      document.getElementById("diff-right-meta").textContent = right.bytes.length + " B";
+
+      let report;
+      let leftMod;
+      let rightMod;
+      try {
+        leftMod = decodeWasmModule(left.bytes);
+        rightMod = decodeWasmModule(right.bytes);
+        report = diffWasmBinaries(left.bytes, right.bytes, 500);
+      } catch (err) {
+        showError("BinDiff failed: " + (err instanceof Error ? err.message : String(err)));
+        return;
+      }
+
+      state.diffComputed = true;
+      const deltaFmt = (n) => (n > 0 ? "+" + n : String(n));
+      const summary = [
+        { k: "Formats", v: report.leftFormat + " → " + report.rightFormat },
+        { k: "Size Delta", v: deltaFmt(report.sizeDelta) + " B (" + report.leftSize + " → " + report.rightSize + ")" },
+        { k: "Entropy Delta", v: deltaFmt(report.entropyDelta) + " bits/B" },
+        { k: "Bigram Sim", v: (report.overallSimilarity * 100).toFixed(1) + "%" },
+        { k: "Exports", v: leftMod.exports.length + " → " + rightMod.exports.length },
+        { k: "Globals", v: leftMod.globals.length + " → " + rightMod.globals.length },
+        { k: "Data Segs", v: leftMod.dataSegments.length + " → " + rightMod.dataSegments.length },
+      ];
+      document.getElementById("diff-summary-grid").innerHTML = summary
+        .map(
+          (m) =>
+            '<div class="metric-box"><div class="metric-label">' + esc(m.k) +
+            '</div><div class="metric-val">' + esc(m.v) + "</div></div>",
+        )
+        .join("");
+
+      const globalsChanged = JSON.stringify(leftMod.globals) !== JSON.stringify(rightMod.globals);
+      const dataChanged =
+        leftMod.dataSegments.length !== rightMod.dataSegments.length ||
+        leftMod.dataSegments.some((seg, i) => {
+          const other = rightMod.dataSegments[i];
+          if (!other || seg.offset !== other.offset || seg.bytes.length !== other.bytes.length) return true;
+          return seg.bytes.some((b, j) => b !== other.bytes[j]);
+        });
+
+      const extraNote = document.getElementById("diff-extra-note");
+      if (globalsChanged || dataChanged) {
+        extraNote.innerHTML =
+          '<div class="oracle-banner neutral" style="margin-top:8px;border-color:rgba(245,158,11,0.45);color:#fde68a;">' +
+          "Structural delta outside Code section detected: " +
+          (globalsChanged ? "Section 6 Globals differ. " : "") +
+          (dataChanged ? "Section 11 .rodata Data Segments differ. " : "") +
+          "(Note: diffWasmBinaries compares instruction bodies; inspect globals/data bytes manually if code matches.)</div>";
+      } else {
+        extraNote.innerHTML = "";
+      }
+
+      document.getElementById("diff-status-label").textContent =
+        report.functions.length + " function(s) compared";
+
+      const tbody = document.querySelector("#diff-functions-table tbody");
+      const divergences = [];
+      tbody.innerHTML = report.functions
+        .map((fn) => {
+          if (fn.firstDivergence) {
+            divergences.push({ name: fn.name, ce: fn.firstDivergence });
+          }
+          const simPct = Math.max(0, Math.min(100, fn.opcodeSimilarity * 100));
+          const semText =
+            fn.semanticEquivalent === true
+              ? '<span class="badge ok">EQUIVALENT' + (fn.vectorsTested ? " (" + fn.vectorsTested + ")" : "") + "</span>"
+              : fn.semanticEquivalent === false
+                ? '<span class="badge red">DIVERGED' + (fn.vectorsTested ? " (" + fn.vectorsTested + ")" : "") + "</span>"
+                : '<span class="badge">N/A</span>';
+          return (
+            "<tr><td><strong>" + esc(fn.name) + "</strong></td>" +
+            "<td>" + statusBadgeHtml(fn.status) + "</td>" +
+            '<td><div class="sim-bar-wrap"><div class="sim-bar"><span style="width:' + simPct.toFixed(1) + '%;"></span></div>' +
+            "<span>" + simPct.toFixed(1) + "%</span></div></td>" +
+            "<td>" + esc(deltaFmt(fn.instructionDelta)) + "</td>" +
+            "<td>" + semText + "</td></tr>"
+          );
+        })
+        .join("");
+
+      const ceBox = document.getElementById("diff-counterexample-box");
+      if (divergences.length > 0) {
+        ceBox.innerHTML =
+          '<div class="card-title" style="margin-top:12px;"><span>Semantic Divergences</span></div>' +
+          divergences
+            .map(
+              (d) =>
+                '<div class="metric-label" style="margin-top:6px;">' + esc(d.name) + "()</div>" +
+                renderCounterexamples([d.ce]),
+            )
+            .join("");
+      } else {
+        ceBox.innerHTML = "";
+      }
+    }
+
+    // CEGIS Tab helpers
+    function renderCegisTrace(targetId, iterations, converged, subtitle, finalCode) {
+      const host = document.getElementById(targetId);
+      const headerCls = converged ? "oracle-banner ok" : "oracle-banner fail";
+      const headerText = converged
+        ? "CONVERGED &mdash; 1000/1000 Verified in " + iterations.length + " iteration(s)"
+        : "NOT CONVERGED after " + iterations.length + " iteration(s)";
+
+      const cards = iterations
+        .map((it) => {
+          const ok = it.proof.equivalent;
+          const ceHtml = ok ? "" : renderCounterexamples((it.proof.counterexamples || []).slice(0, 2));
+          return (
+            '<div class="iter-card ' + (ok ? "ok" : "fail") + '">' +
+            '<div class="iter-head">' +
+            "<span>Iteration #" + it.iteration + " &middot; " + esc(it.stepLabel) + "</span>" +
+            '<span class="badge ' + (ok ? "ok" : "red") + '">' +
+            it.proof.passedVectors + "/" + it.proof.vectorsTested + (ok ? " PASS" : " FAIL") + "</span></div>" +
+            '<div class="iter-note">' + esc(it.note || "") + "</div>" +
+            '<pre class="code-box" style="max-height:160px;">' + esc(it.code) + "</pre>" +
+            ceHtml +
+            "</div>"
+          );
+        })
+        .join("");
+
+      host.innerHTML =
+        '<div style="margin-top:12px;">' +
+        '<div class="' + headerCls + '"><span>' + headerText + '</span><span class="badge">' + esc(subtitle) + "</span></div>" +
+        cards +
+        (finalCode
+          ? '<div class="btn-row"><button type="button" class="btn btn-primary btn-sm" data-apply-code="1">Load Final Code into Decompiler Tab</button></div>'
+          : "") +
+        "</div>";
+
+      const applyBtn = host.querySelector("[data-apply-code]");
+      if (applyBtn && finalCode) {
+        applyBtn.addEventListener("click", () => {
+          state.activeCandidate = finalCode;
+          state.activeProof = runLiveOracle(finalCode);
+          renderDecompilerTab();
+          switchTab("decompiler");
+        });
+      }
+    }
+
+    function runOfflineCegisDemo() {
+      const item = getItemById(state.activeId);
+      const lifted = state.activeLifted;
+      const fn = state.activeFn;
+      if (!item || !lifted || !fn || !fn.exportName) {
+        showError("Select a binary with an exported function before running the offline CEGIS demo.");
+        return;
+      }
+
+      const buggyCode = item.naiveBuggyDecompilation || mutateCandidateForDemoBug(lifted.sourceCode);
+      const repairedCode = item.repairedSemanticDecompilation || lifted.sourceCode;
+
+      const proof1 = runLiveOracle(buggyCode);
+      const proof2 = runLiveOracle(repairedCode);
+
+      const iterations = [
+        {
+          iteration: 1,
+          stepLabel: "Buggy Initial Candidate",
+          note: "Executed buggy candidate against the real compiled WASM binary via proveWasmEquivalenceBrowser(). Oracle caught and shrunk counterexample(s).",
+          code: buggyCode,
+          proof: proof1,
+        },
+        {
+          iteration: 2,
+          stepLabel: "Pre-Authored Offline Repair (No LLM Call)",
+          note: "Applied built-in semantic repair snippet addressing the counterexample hint and re-verified live against the 1,000-vector browser oracle.",
+          code: repairedCode,
+          proof: proof2,
+        },
+      ];
+
+      renderCegisTrace(
+        "cegis-offline-output",
+        iterations,
+        Boolean(proof2 && proof2.equivalent),
+        "Simulated Offline Demo",
+        repairedCode,
+      );
+    }
+
+    async function callByokProvider(provider, apiKey, system, user) {
+      const signal = AbortSignal.timeout(45_000);
+      if (provider === "anthropic") {
+        const res = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-api-key": apiKey,
+            "anthropic-version": "2023-06-01",
+            "anthropic-dangerous-direct-browser-access": "true",
+          },
+          body: JSON.stringify({
+            model: "claude-sonnet-4-5",
+            max_tokens: 1400,
+            temperature: 0.1,
+            system,
+            messages: [{ role: "user", content: user }],
+          }),
+          signal,
+        });
+        if (!res.ok) {
+          throw new Error("Anthropic API HTTP " + res.status + " (check key or browser CORS policy)");
+        }
+        const data = await res.json();
+        return data.content?.find((c) => c.type === "text")?.text || "";
+      }
+
+      if (provider === "gemini") {
+        const res = await fetch(
+          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent",
+          {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-goog-api-key": apiKey,
+            },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: system }] },
+              contents: [{ role: "user", parts: [{ text: user }] }],
+              generationConfig: { temperature: 0.1 },
+            }),
+            signal,
+          },
+        );
+        if (!res.ok) throw new Error("Gemini API HTTP " + res.status);
+        const data = await res.json();
+        return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      }
+
+      const isGrok = provider === "grok";
+      const endpoint = isGrok
+        ? "https://api.x.ai/v1/chat/completions"
+        : "https://api.openai.com/v1/chat/completions";
+      const model = isGrok ? "grok-4.7" : "gpt-4.1";
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer " + apiKey,
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: user },
+          ],
+        }),
+        signal,
+      });
+      if (!res.ok) throw new Error((isGrok ? "xAI Grok" : "OpenAI") + " API HTTP " + res.status);
+      const data = await res.json();
+      return data.choices?.[0]?.message?.content || "";
+    }
+
+    async function runByokCegisLoop() {
+      if (state.byokRunning) return;
+      hideError();
+
+      const item = getItemById(state.activeId);
+      const lifted = state.activeLifted;
+      const fn = state.activeFn;
+      if (!item || !lifted || !fn || !fn.exportName) {
+        showError("Select a binary with an exported function first.");
+        return;
+      }
+
+      const provider = document.getElementById("byok-provider").value;
+      const maxIter = Number(document.getElementById("byok-max-iter").value) || 3;
+      const apiKey = document.getElementById("byok-api-key").value.trim();
+      if (!apiKey) {
+        showError("Enter an API key to run live BYOK CEGIS repair, or use the Simulated Offline Demo.");
+        return;
+      }
+
+      const btn = document.getElementById("btn-cegis-byok");
+      const out = document.getElementById("cegis-byok-output");
+      state.byokRunning = true;
+      btn.disabled = true;
+      btn.textContent = "Running Live CEGIS...";
+      out.innerHTML = '<div class="oracle-banner neutral" style="margin-top:12px;">Contacting ' + esc(provider) + " and verifying against 1,000-vector browser oracle...</div>";
+
+      const system = [
+        "You are a WebAssembly reverse-engineering synthesizer inside a counterexample-guided verification loop.",
+        "Return ONLY valid JavaScript defining `function " + lifted.exportName + "(...)` with exact WASM semantics.",
+        "i32: use Math.imul, | 0, >>> 0, Math.trunc. i64: use BigInt.asIntN(64, ...) and BigInt.asUintN(64, x) >> shift.",
+        lifted.usesMemory ? "Accept `mem` (Uint8Array) as the final parameter and mutate it in-place identically to WASM linear memory." : "",
+        "Output ONLY JavaScript code, no prose.",
+      ].filter(Boolean).join("\n");
+
+      const iterations = [];
+      let prevCode = state.activeCandidate || lifted.sourceCode;
+      let prevCounterexamples = (state.activeProof && !state.activeProof.equivalent) ? state.activeProof.counterexamples : [];
+
+      try {
+        for (let iter = 1; iter <= maxIter; iter++) {
+          const ceBlock = prevCounterexamples.length
+            ? "=== SHRUNK ORACLE COUNTEREXAMPLES ===\n" +
+              prevCounterexamples.map((c) => "- Input (" + c.inputs.join(", ") + "): WASM=" + c.expectedWasm + ", Yours=" + c.actualCandidate + " | Hint: " + c.diagnosticHint).join("\n") +
+              "\n\nPrevious Candidate:\n" + prevCode
+            : "";
+
+          const user = [
+            "Target: " + lifted.exportName + "(" + lifted.params.join(", ") + ") -> " + lifted.returnType,
+            "=== WASM DISASSEMBLY ===\n" + lifted.disassembly,
+            "=== SYMBOLIC LIFTED REFERENCE ===\n" + lifted.sourceCode,
+            ceBlock,
+          ].filter(Boolean).join("\n\n");
+
+          const raw = await callByokProvider(provider, apiKey, system, user);
+          const code = stripCodeFences(raw);
+          const proof = runLiveOracle(code);
+
+          iterations.push({
+            iteration: iter,
+            stepLabel: "Live LLM Synthesis (" + provider + ")",
+            note: proof.equivalent
+              ? "Verified bit-for-bit across all 1,000 browser oracle vectors."
+              : "Oracle detected divergence; feeding shrunk counterexample(s) back to the model.",
+            code,
+            proof,
+          });
+
+          renderCegisTrace(
+            "cegis-byok-output",
+            iterations,
+            proof.equivalent,
+            "BYOK Live: " + provider,
+            code,
+          );
+
+          if (proof.equivalent) break;
+          prevCode = code;
+          prevCounterexamples = proof.counterexamples || [];
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const errDiv = document.createElement("div");
+        errDiv.className = "ce-card";
+        errDiv.style.marginTop = "10px";
+        const strong = document.createElement("strong");
+        strong.textContent = "Live BYOK Request Error: ";
+        errDiv.appendChild(strong);
+        errDiv.appendChild(document.createTextNode(msg));
+        out.appendChild(errDiv);
+      } finally {
+        state.byokRunning = false;
+        btn.disabled = false;
+        btn.textContent = "Run Live BYOK CEGIS Repair";
+      }
+    }
+
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      document.querySelectorAll(".tab-btn").forEach((b) => {
+        const active = b.getAttribute("data-tab") === tabName;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      document.querySelectorAll(".tab-panel").forEach((p) => {
+        p.classList.toggle("active", p.id === "tab-" + tabName);
+      });
+      if (tabName === "bindiff" && !state.diffComputed) {
+        runBinDiff();
+      }
+    }
+
+    // Wire events
+    document.getElementById("error-close").addEventListener("click", hideError);
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
+    });
+
+    document.getElementById("export-select").addEventListener("change", (e) => {
+      selectBinary(state.activeId, e.target.value);
+    });
+
+    // Sidebar file upload + drag-and-drop
+    const dz = document.getElementById("drop-zone");
+    const fileInput = document.getElementById("wasm-file-input");
+    dz.addEventListener("click", () => fileInput.click());
+    dz.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files && fileInput.files[0]) handleSidebarUpload(fileInput.files[0]);
+      fileInput.value = "";
+    });
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dz.classList.remove("drag");
+      if (e.dataTransfer && e.dataTransfer.files[0]) handleSidebarUpload(e.dataTransfer.files[0]);
+    });
+
+    // Tab 1 buttons
+    document.getElementById("btn-run-oracle").addEventListener("click", () => {
+      state.activeCandidate = document.getElementById("candidate-editor").value;
+      state.activeProof = runLiveOracle(state.activeCandidate);
+      renderOracleBanner(state.activeProof);
+    });
+
+    document.getElementById("btn-inject-bug").addEventListener("click", () => {
+      const item = getItemById(state.activeId);
+      const lifted = state.activeLifted;
+      if (!item || !lifted) return;
+      const buggy = item.naiveBuggyDecompilation || mutateCandidateForDemoBug(lifted.sourceCode);
+      state.activeCandidate = buggy;
+      document.getElementById("candidate-editor").value = buggy;
+      state.activeProof = runLiveOracle(buggy);
+      renderOracleBanner(state.activeProof);
+    });
+
+    document.getElementById("btn-reset-lifted").addEventListener("click", () => {
+      if (!state.activeLifted) return;
+      state.activeCandidate = state.activeLifted.sourceCode;
+      document.getElementById("candidate-editor").value = state.activeCandidate;
+      state.activeProof = runLiveOracle(state.activeCandidate);
+      renderOracleBanner(state.activeProof);
+    });
+
+    // Tab 2 CFG buttons
+    document.getElementById("cfg-zoom-in").addEventListener("click", () => {
+      state.cfgZoom = Math.min(2.2, Number((state.cfgZoom + 0.15).toFixed(2)));
+      applyCfgZoom();
+    });
+    document.getElementById("cfg-zoom-out").addEventListener("click", () => {
+      state.cfgZoom = Math.max(0.6, Number((state.cfgZoom - 0.15).toFixed(2)));
+      applyCfgZoom();
+    });
+    document.getElementById("cfg-zoom-reset").addEventListener("click", () => {
+      state.cfgZoom = 1;
+      applyCfgZoom();
+    });
+    document.getElementById("btn-cfg-mermaid").addEventListener("click", () => {
+      state.cfgSourceMode = "mermaid";
+      renderCfgSource();
+    });
+    document.getElementById("btn-cfg-dot").addEventListener("click", () => {
+      state.cfgSourceMode = "dot";
+      renderCfgSource();
+    });
+    document.getElementById("btn-cfg-copy").addEventListener("click", async () => {
+      const text = document.getElementById("cfg-source-box").textContent || "";
+      const btn = document.getElementById("btn-cfg-copy");
+      try {
+        await navigator.clipboard.writeText(text);
+        btn.textContent = "Copied";
+        setTimeout(() => { btn.textContent = "Copy"; }, 1200);
+      } catch {
+        btn.textContent = "Copy unavailable";
+        setTimeout(() => { btn.textContent = "Copy"; }, 1200);
+      }
+    });
+
+    // Tab 3 BinDiff controls
+    document.getElementById("diff-left-select").addEventListener("change", (e) => {
+      state.diffLeftId = e.target.value;
+    });
+    document.getElementById("diff-right-select").addEventListener("change", (e) => {
+      state.diffRightId = e.target.value;
+    });
+    document.getElementById("btn-run-diff").addEventListener("click", runBinDiff);
+
+    document.querySelectorAll("[data-diff-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const p = btn.getAttribute("data-diff-preset");
+        if (p === "fnv-equiv") {
+          state.diffLeftId = "fnv1a-hash";
+          state.diffRightId = "variant-fnv-equiv";
+        } else if (p === "fnv-div") {
+          state.diffLeftId = "fnv1a-hash";
+          state.diffRightId = "variant-fnv-div";
+        } else if (p === "fnv-arx") {
+          state.diffLeftId = "fnv1a-hash";
+          state.diffRightId = "arx-cipher";
+        } else if (p === "self") {
+          state.diffLeftId = "sbox-rodata";
+          state.diffRightId = "sbox-rodata";
+        }
+        populateDiffSelectors();
+        runBinDiff();
+      });
+    });
+
+    document.getElementById("diff-left-file").addEventListener("change", async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      try {
+        const res = await readAndValidateWasmFile(f);
+        state.diffCustomLeft = { name: f.name, bytes: res.bytes };
+        state.diffLeftId = "__custom_left__";
+        populateDiffSelectors();
+        runBinDiff();
+      } catch (err) {
+        showError(err instanceof Error ? err.message : String(err));
+      }
+      e.target.value = "";
+    });
+
+    document.getElementById("diff-right-file").addEventListener("change", async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      try {
+        const res = await readAndValidateWasmFile(f);
+        state.diffCustomRight = { name: f.name, bytes: res.bytes };
+        state.diffRightId = "__custom_right__";
+        populateDiffSelectors();
+        runBinDiff();
+      } catch (err) {
+        showError(err instanceof Error ? err.message : String(err));
+      }
+      e.target.value = "";
+    });
+
+    // Tab 4 CEGIS buttons
+    document.getElementById("btn-cegis-offline").addEventListener("click", runOfflineCegisDemo);
+    document.getElementById("btn-cegis-byok").addEventListener("click", runByokCegisLoop);
+    document.getElementById("btn-byok-clear").addEventListener("click", () => {
+      document.getElementById("byok-api-key").value = "";
+    });
+
+    // Boot directly into flagship multi-section .rodata + globals challenge and run live oracle
+    populateDiffSelectors();
+    selectBinary("sbox-rodata");
+  </script>
 </body>
 </html>

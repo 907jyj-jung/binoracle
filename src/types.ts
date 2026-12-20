@@ -45,9 +45,25 @@ export interface WasmFunctionBody {
   rawCodeBytes: number;
 }
 
+export interface WasmGlobalInfo {
+  index: number;
+  valType: WasmValType;
+  mutable: boolean;
+  initValue: number | string;
+}
+
+export interface WasmDataSegmentInfo {
+  offset: number;
+  bytes: Uint8Array;
+  passive?: boolean;
+  memoryIndex?: number;
+}
+
 export interface WasmModuleInfo {
   version: number;
   types: WasmFuncType[];
+  globals: WasmGlobalInfo[];
+  dataSegments: WasmDataSegmentInfo[];
   exports: Array<{ name: string; kind: "func" | "table" | "memory" | "global"; index: number }>;
   functions: WasmFunctionBody[];
   sections: BinarySectionInfo[];

@@ -75,6 +75,9 @@ export function assembleSingleExportWasm(options: {
   extraI32Locals?: number;
   extraLocals?: WasmValType[];
   memoryPages?: number;
+  memoryExportName?: string;
+  globals?: Array<{ valType: WasmValType; mutable: boolean; initValue: number | bigint }>;
+  dataSegments?: Array<{ offset: number; bytes: number[] | Uint8Array }>;
   bodyOpcodes: number[];
 }): Uint8Array {
   const magicAndVersion = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
@@ -87,9 +90,21 @@ export function assembleSingleExportWasm(options: {
       ? section(5, [0x01, 0x00, ...u32LEB(options.memoryPages)])
       : [];
 
+  const globalEntries: number[][] = (options.globals ?? []).map((g) => {
+    const initInstr =
+      g.valType === "i64"
+        ? [0x42, ...i64LEB(typeof g.initValue === "bigint" ? g.initValue : BigInt(g.initValue))]
+        : [0x41, ...i32LEB(Number(g.initValue) | 0)];
+    return [valTypeByte(g.valType), g.mutable ? 0x01 : 0x00, ...initInstr, 0x0b];
+  });
+  const globalSec =
+    globalEntries.length > 0
+      ? section(6, [...u32LEB(globalEntries.length), ...globalEntries.flat()])
+      : [];
+
   const exportEntries: number[][] = [[...encodeString(options.exportName), 0x00, 0x00]];
   if (options.memoryPages && options.memoryPages > 0) {
-    exportEntries.push([...encodeString("memory"), 0x02, 0x00]);
+    exportEntries.push([...encodeString(options.memoryExportName ?? "memory"), 0x02, 0x00]);
   }
   const exportSec = section(7, [...u32LEB(exportEntries.length), ...exportEntries.flat()]);
 
@@ -105,13 +120,24 @@ export function assembleSingleExportWasm(options: {
   const funcBody = [...localDecls, ...options.bodyOpcodes, 0x0b];
   const codeSec = section(10, [0x01, ...u32LEB(funcBody.length), ...funcBody]);
 
+  const dataEntries: number[][] = (options.dataSegments ?? []).map((seg) => {
+    const raw = [...seg.bytes];
+    return [0x00, 0x41, ...i32LEB(seg.offset), 0x0b, ...u32LEB(raw.length), ...raw];
+  });
+  const dataSec =
+    dataEntries.length > 0
+      ? section(11, [...u32LEB(dataEntries.length), ...dataEntries.flat()])
+      : [];
+
   return new Uint8Array([
     ...magicAndVersion,
     ...typeSec,
     ...funcSec,
     ...memSec,
+    ...globalSec,
     ...exportSec,
     ...codeSec,
+    ...dataSec,
   ]);
 }
 
@@ -278,6 +304,50 @@ export function getDemoChallenges(): DemoChallenge[] {
     ],
   });
 
+  // 7. Multi-Section .rodata S-Box Lookup Table + Section 6 Globals Byte Transform
+  // Section 6 globals: global[0] = 0x200 (S-box table base in .rodata), global[1] = 0x5a (XOR salt)
+  // Section 11 data segment: 16-byte PRESENT nibble S-box stored at linear memory 0x200..0x20f
+  const presentSbox = [0xc, 0x5, 0x6, 0xb, 0x9, 0x0, 0xa, 0xd, 0x3, 0xe, 0xf, 0x8, 0x4, 0x7, 0x1, 0x2];
+  const sboxRodataBytes = assembleSingleExportWasm({
+    exportName: "sbox_rodata_transform",
+    paramTypes: ["i32", "i32"],
+    resultType: "i32",
+    extraI32Locals: 4, // l2=i, l3=acc, l4=byte, l5=out
+    memoryPages: 1,
+    globals: [
+      { valType: "i32", mutable: false, initValue: 0x200 },
+      { valType: "i32", mutable: false, initValue: 0x5a },
+    ],
+    dataSegments: [{ offset: 0x200, bytes: presentSbox }],
+    bodyOpcodes: [
+      // p0 = p0 & 255; p1 = p1 & 31;
+      0x20, 0x00, 0x41, ...i32LEB(255), 0x71, 0x21, 0x00,
+      0x20, 0x01, 0x41, ...i32LEB(31), 0x71, 0x21, 0x01,
+      0x02, 0x40, // block
+      0x03, 0x40, // loop
+      0x20, 0x02, 0x20, 0x01, 0x4e, 0x0d, 0x01, // if (i >= len) break
+      // byte = mem[ptr + i]
+      0x20, 0x00, 0x20, 0x02, 0x6a, 0x2d, 0x00, 0x00, 0x21, 0x04,
+      // hi = mem[global[0] + ((byte >>> 4) & 15)] << 4
+      0x23, 0x00, 0x20, 0x04, 0x41, ...i32LEB(4), 0x76, 0x41, ...i32LEB(15), 0x71, 0x6a, 0x2d, 0x00, 0x00,
+      0x41, ...i32LEB(4), 0x74,
+      // lo = mem[global[0] + (byte & 15)]
+      0x23, 0x00, 0x20, 0x04, 0x41, ...i32LEB(15), 0x71, 0x6a, 0x2d, 0x00, 0x00,
+      // out = ((hi << 4) | lo) ^ global[1]
+      0x72, 0x23, 0x01, 0x73, 0x21, 0x05,
+      // mem[ptr + i] = out
+      0x20, 0x00, 0x20, 0x02, 0x6a, 0x20, 0x05, 0x3a, 0x00, 0x00,
+      // acc = (acc + out) | 0
+      0x20, 0x03, 0x20, 0x05, 0x6a, 0x21, 0x03,
+      // i = i + 1
+      0x20, 0x02, 0x41, ...i32LEB(1), 0x6a, 0x21, 0x02,
+      0x0c, 0x00, // br 0
+      0x0b, // end loop
+      0x0b, // end block
+      0x20, 0x03, // return acc
+    ],
+  });
+
   return [
     {
       id: "fnv1a-hash",
@@ -338,6 +408,16 @@ export function getDemoChallenges(): DemoChallenge[] {
       wasmBytes: xorStreamBytes,
       naiveBuggyDecompilation: `function xor_stream_crypt(ptr, len, key, mem) {\n  ptr &= 255; len &= 63;\n  let acc = 0;\n  for (let i = 0; i < len; i++) {\n    // BUG: forgets rolling key step (i * 31) and corrupts linear memory!\n    const b = (mem[ptr + i] ^ (key & 0xff)) & 0xff;\n    mem[ptr + i] = b;\n    acc = (acc + b) | 0;\n  }\n  return acc;\n}`,
       repairedSemanticDecompilation: `function xor_stream_crypt(ptr, len, key, mem) {\n  ptr &= 255; len &= 63;\n  let acc = 0;\n  for (let i = 0; i < len; i++) {\n    const k = (key + Math.imul(i, 31)) & 0xff;\n    const b = (mem[ptr + i] ^ k) & 0xff;\n    mem[ptr + i] = b;\n    acc = (acc + b) | 0;\n  }\n  return acc;\n}`,
+    },
+    {
+      id: "sbox-rodata",
+      exportName: "sbox_rodata_transform",
+      title: "Multi-Section .rodata S-Box Lookup + Global Salt Transform",
+      description:
+        "Compiled multi-section WASM binary combining Section 6 globals (S-box base pointer 0x200 & key salt 0x5a) with a Section 11 .rodata PRESENT nibble S-box table. Verifies data-segment preservation, global lifting, and in-place linear memory equivalence.",
+      wasmBytes: sboxRodataBytes,
+      naiveBuggyDecompilation: `function sbox_rodata_transform(ptr, len, mem) {\n  ptr &= 255; len &= 31;\n  let acc = 0;\n  for (let i = 0; i < len; i++) {\n    const b = mem[ptr + i];\n    // BUG: omits Section 6 global XOR salt (0x5a) after S-box lookup!\n    const hi = mem[0x200 + ((b >>> 4) & 0xf)];\n    const lo = mem[0x200 + (b & 0xf)];\n    const out = ((hi << 4) | lo) & 0xff;\n    mem[ptr + i] = out;\n    acc = (acc + out) | 0;\n  }\n  return acc;\n}`,
+      repairedSemanticDecompilation: `function sbox_rodata_transform(ptr, len, mem) {\n  ptr &= 255; len &= 31;\n  const SBOX_BASE = 0x200;\n  const SALT = 0x5a;\n  let acc = 0;\n  for (let i = 0; i < len; i++) {\n    const b = mem[ptr + i];\n    const hi = mem[SBOX_BASE + ((b >>> 4) & 0xf)];\n    const lo = mem[SBOX_BASE + (b & 0xf)];\n    const out = (((hi << 4) | lo) ^ SALT) & 0xff;\n    mem[ptr + i] = out;\n    acc = (acc + out) | 0;\n  }\n  return acc;\n}`,
     },
   ];
 }

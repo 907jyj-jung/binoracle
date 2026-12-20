@@ -3,6 +3,8 @@ import type {
   AlgorithmicFingerprint,
   LiftedFunction,
   WasmFunctionBody,
+  WasmGlobalInfo,
+  WasmModuleInfo,
   WasmValType,
 } from "./types.js";
 
@@ -58,6 +60,17 @@ export function fingerprintWasmFunction(fn: WasmFunctionBody): AlgorithmicFinger
     });
   }
   if (
+    mnemonics.has("global.get") &&
+    (mnemonics.has("i32.load8_u") || mnemonics.has("i32.load8_s")) &&
+    mnemonics.has("i32.store8")
+  ) {
+    fps.push({
+      algorithm: "S-Box / Lookup-Table Byte Substitution (Global + .rodata)",
+      confidence: "high",
+      evidence: "Combines WASM global pointer/salt (global.get) with indexed linear-memory lookup table loads and stores.",
+    });
+  }
+  if (
     mnemonics.has("loop") &&
     (mnemonics.has("i32.load8_u") || mnemonics.has("i32.load8_s")) &&
     mnemonics.has("i32.store8") &&
@@ -97,8 +110,10 @@ export function fingerprintWasmFunction(fn: WasmFunctionBody): AlgorithmicFinger
 interface ControlFrame {
   kind: "func" | "block" | "loop" | "if";
   labelName: string;
+  entryStackHeight: number;
   resultVar?: string;
   resultType?: WasmValType;
+  dead?: boolean;
 }
 
 function parseMemOffset(immediates: Array<number | string>): number {
@@ -122,41 +137,238 @@ function defaultZeroForType(type: WasmValType | undefined): string {
   return "0";
 }
 
-/**
- * Symbolically lifts WebAssembly 1.0 stack bytecode into clean, bit-exact JavaScript/TypeScript
- * supporting `i32`, `i64` (BigInt), `f32`/`f64`, Linear Memory (`i32.load*`/`i32.store*`),
- * bit-rotations, structured `if/else`, `block`, `loop`, `br`, and `br_if`.
- */
-export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
+function parseBlockResultType(blkType: string | undefined, moduleInfo?: WasmModuleInfo): WasmValType | undefined {
+  if (!blkType || blkType === "void") return undefined;
+  if (
+    blkType === "i32" ||
+    blkType === "i64" ||
+    blkType === "f32" ||
+    blkType === "f64" ||
+    blkType === "v128" ||
+    blkType === "funcref" ||
+    blkType === "externref"
+  ) {
+    return blkType;
+  }
+  const m = /^type\[(\d+)\]/.exec(blkType);
+  if (m) {
+    const idx = Number(m[1]);
+    const ft = moduleInfo?.types[idx];
+    if (ft) return ft.results[0];
+    const arrow = /->\(([^)]+)\)$/.exec(blkType);
+    if (arrow && arrow[1] && arrow[1] !== "void") {
+      const first = arrow[1].split(",")[0];
+      if (first === "i32" || first === "i64" || first === "f32" || first === "f64") return first;
+    }
+  }
+  return undefined;
+}
+
+const JS_RESERVED_OR_UNSAFE = new Set([
+  "break", "case", "catch", "class", "const", "continue", "debugger", "default",
+  "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for",
+  "function", "if", "import", "in", "instanceof", "let", "new", "null", "return",
+  "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void",
+  "while", "with", "yield", "await", "implements", "interface", "package", "private",
+  "protected", "public", "static", "arguments", "eval", "constructor", "prototype",
+  "__proto__", "toString", "valueOf", "hasOwnProperty", "window", "document",
+  "globalThis", "self", "top", "parent", "frames", "location", "navigator", "fetch",
+  "XMLHttpRequest", "WebSocket", "Worker", "process", "global", "require", "module",
+  "exports", "Buffer", "Function", "Object", "Array", "String", "Number", "BigInt",
+  "Boolean", "Symbol", "Math", "Date", "RegExp", "Error", "RangeError", "TypeError",
+  "SyntaxError", "ReferenceError", "EvalError", "Promise", "Proxy", "Reflect",
+  "DataView", "ArrayBuffer", "Uint8Array", "Int32Array", "WebAssembly", "JSON",
+  "console", "setTimeout", "setInterval", "alert", "confirm", "prompt", "undefined",
+  "NaN", "Infinity", "mem", "__dv", "rotl32", "rotr32", "ctz32", "popcnt32",
+  "rotl64", "rotr64", "divS32", "divU32", "remS32", "remU32", "divS64",
+  "truncF64S", "truncF32S",
+]);
+
+export function isSafeJsIdent(name: string): boolean {
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) && !JS_RESERVED_OR_UNSAFE.has(name);
+}
+
+export function sanitizeJsIdent(name: string | undefined, fallback: string): string {
+  if (name && isSafeJsIdent(name)) return name;
+  return fallback;
+}
+
+function sanitizeCommentText(raw: string): string {
+  return raw.replace(/\*\//g, "* /").replace(/[\r\n]+/g, " ");
+}
+
+function formatFloatConst(val: number): string {
+  if (Object.is(val, -0)) return "-0";
+  if (Number.isNaN(val)) return "NaN";
+  if (val === Infinity) return "Infinity";
+  if (val === -Infinity) return "-Infinity";
+  return String(val);
+}
+
+function formatGlobalInit(g: WasmGlobalInfo | undefined): string {
+  if (!g) return "0";
+  if (g.valType === "i64") {
+    if (typeof g.initValue === "string" && g.initValue.endsWith("n")) return g.initValue;
+    return `${BigInt(typeof g.initValue === "number" ? g.initValue : 0)}n`;
+  }
+  if (g.valType === "f32") return `Math.fround(${formatFloatConst(Number(g.initValue ?? 0))})`;
+  if (g.valType === "f64") return formatFloatConst(Number(g.initValue ?? 0));
+  return String((typeof g.initValue === "number" ? g.initValue : 0) | 0);
+}
+
+function fnUsesMemory(fn: WasmFunctionBody): boolean {
+  return fn.instructions.some(
+    (ins) => ins.mnemonic.includes(".load") || ins.mnemonic.includes(".store") || ins.mnemonic.startsWith("memory."),
+  );
+}
+
+function computeTransitiveMemoryUsage(moduleInfo?: WasmModuleInfo, rootFn?: WasmFunctionBody): Set<number> {
+  const memUsers = new Set<number>();
+  if (!moduleInfo) {
+    if (rootFn && fnUsesMemory(rootFn)) memUsers.add(rootFn.index);
+    return memUsers;
+  }
+  const callsByFn = new Map<number, number[]>();
+  for (const f of moduleInfo.functions) {
+    if (fnUsesMemory(f)) memUsers.add(f.index);
+    const calls: number[] = [];
+    for (const ins of f.instructions) {
+      if (ins.mnemonic === "call") {
+        calls.push(Number(ins.immediates[0] ?? 0));
+      }
+    }
+    callsByFn.set(f.index, calls);
+  }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [fnIdx, calls] of callsByFn) {
+      if (memUsers.has(fnIdx)) continue;
+      if (calls.some((c) => memUsers.has(c))) {
+        memUsers.add(fnIdx);
+        changed = true;
+      }
+    }
+  }
+  return memUsers;
+}
+
+interface LiftCoreResult {
+  fnName: string;
+  fnCode: string;
+  usesMemory: boolean;
+  needsRotl32: boolean;
+  needsRotr32: boolean;
+  needsCtz32: boolean;
+  needsPopcnt32: boolean;
+  needsRotl64: boolean;
+  needsRotr64: boolean;
+  needsDivS32: boolean;
+  needsDivU32: boolean;
+  needsRemS32: boolean;
+  needsRemU32: boolean;
+  needsDivS64: boolean;
+  needsTruncF64S: boolean;
+  needsTruncF32S: boolean;
+  usedGlobals: Set<number>;
+  calledFuncIndices: Set<number>;
+}
+
+function liftFunctionBodyCore(
+  fn: WasmFunctionBody,
+  moduleInfo: WasmModuleInfo | undefined,
+  transitiveMemUsers: Set<number>,
+): LiftCoreResult {
   const paramCount = fn.signature.params.length;
   const localTypes: WasmValType[] = [...fn.signature.params, ...fn.locals];
   const localNames: string[] = [];
   for (let i = 0; i < paramCount; i++) localNames.push(`p${i}`);
   for (let i = 0; i < fn.locals.length; i++) localNames.push(`l${paramCount + i}`);
 
-  const usesMemory = fn.instructions.some(
-    (ins) => ins.mnemonic.includes(".load") || ins.mnemonic.includes(".store") || ins.mnemonic.startsWith("memory."),
-  );
+  let usesMemory = transitiveMemUsers.has(fn.index) || fnUsesMemory(fn);
   const resultType = fn.signature.results[0];
 
   const stack: string[] = [];
-  const frames: ControlFrame[] = [{ kind: "func", labelName: "fn_root", resultType }];
+  const frames: ControlFrame[] = [{ kind: "func", labelName: "fn_root", entryStackHeight: 0, resultType }];
   const lines: string[] = [];
   let indent = 1;
   let blockSeq = 1;
   let tmpSeq = 1;
   let needsRotl32 = false;
   let needsRotr32 = false;
+  let needsCtz32 = false;
   let needsPopcnt32 = false;
   let needsRotl64 = false;
   let needsRotr64 = false;
+  let needsDivS32 = false;
+  let needsDivU32 = false;
+  let needsRemS32 = false;
+  let needsRemU32 = false;
+  let needsDivS64 = false;
+  let needsTruncF64S = false;
+  let needsTruncF32S = false;
   let needsView = false;
+  const usedGlobals = new Set<number>();
+  const calledFuncIndices = new Set<number>();
+  const calledFuncNames = new Set<string>();
+  let unreachableDepth: number | null = null;
 
   const emit = (stmt: string) => {
     lines.push(`${"  ".repeat(indent)}${stmt}`);
   };
   const pop = (): string => stack.pop() ?? "0";
+  const peek = (): string => stack[stack.length - 1] ?? "0";
   const push = (expr: string) => stack.push(expr);
+
+  const materializeMatching = (predicate: (expr: string) => boolean) => {
+    for (let i = 0; i < stack.length; i++) {
+      const expr = stack[i]!;
+      if (predicate(expr)) {
+        const tmp = `__s${tmpSeq++}`;
+        emit(`const ${tmp} = ${expr};`);
+        stack[i] = tmp;
+      }
+    }
+  };
+  const materializeVar = (varName: string) => {
+    const re = new RegExp(`\\b${varName}\\b`);
+    materializeMatching((e) => re.test(e));
+  };
+  const hasCallExpr = (e: string): boolean => {
+    for (const name of calledFuncNames) {
+      if (e.includes(`${name}(`)) return true;
+    }
+    return false;
+  };
+  const materializeCalls = () => {
+    if (calledFuncNames.size > 0) {
+      materializeMatching(hasCallExpr);
+    }
+  };
+  const materializeMem = () => {
+    materializeMatching((e) => e.includes("mem[") || e.includes("__dv.") || hasCallExpr(e));
+  };
+  const materializeMutables = () => {
+    materializeMatching(
+      (e) =>
+        /\b(p\d+|l\d+|__g\d+)\b/.test(e) ||
+        e.includes("mem[") ||
+        e.includes("__dv.") ||
+        hasCallExpr(e),
+    );
+  };
+  const mayTrapOrHaveSideEffect = (expr: string): boolean => {
+    if (
+      /\b(divS32|divU32|remS32|remU32|divS64|truncF64S|truncF32S)\s*\(/.test(expr) ||
+      expr.includes("__dv.") ||
+      expr.includes("mem[") ||
+      expr.includes("mem.copyWithin") ||
+      expr.includes("mem.fill")
+    ) {
+      return true;
+    }
+    return hasCallExpr(expr);
+  };
 
   // Coerce incoming JS parameters to exact WASM value-type semantics
   for (let i = 0; i < paramCount; i++) {
@@ -174,9 +386,56 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
   const getLocal = (idx: number) => localNames[idx] ?? `l${idx}`;
   const getLocalType = (idx: number): WasmValType => localTypes[idx] ?? "i32";
 
+  const formatBranchAction = (depth: number, valExpr?: string): string => {
+    const target = frames[frames.length - 1 - depth];
+    if (!target) return "";
+    if (target.kind === "loop") return `continue ${target.labelName};`;
+    if (target.kind === "func") {
+      return fn.signature.results.length > 0
+        ? `return ${coerceExpr(valExpr ?? "0", resultType)};`
+        : "return;";
+    }
+    if (target.resultVar) {
+      return `{ ${target.resultVar} = ${coerceExpr(valExpr ?? "0", target.resultType)}; break ${target.labelName}; }`;
+    }
+    return `break ${target.labelName};`;
+  };
+
   for (let idx = 0; idx < fn.instructions.length; idx++) {
     const ins = fn.instructions[idx]!;
     const m = ins.mnemonic;
+
+    if (unreachableDepth !== null) {
+      if (m === "block" || m === "loop" || m === "if") {
+        frames.push({ kind: m, labelName: "dead", entryStackHeight: stack.length, dead: true });
+        continue;
+      }
+      if (m === "else") {
+        const top = frames[frames.length - 1];
+        if (top && !top.dead && frames.length === unreachableDepth) {
+          unreachableDepth = null;
+          stack.length = top.entryStackHeight;
+          indent = Math.max(1, indent - 1);
+          emit("} else {");
+          indent += 1;
+        }
+        continue;
+      }
+      if (m === "end") {
+        if (frames.length === 1) break;
+        const closed = frames.pop()!;
+        if (closed.dead) continue;
+        if (frames.length + 1 === unreachableDepth) {
+          unreachableDepth = null;
+          stack.length = closed.entryStackHeight;
+          indent = Math.max(1, indent - 1);
+          emit("}");
+          if (closed.resultVar) push(closed.resultVar);
+        }
+        continue;
+      }
+      continue;
+    }
 
     if (m === "end" && frames.length === 1) {
       break;
@@ -187,6 +446,7 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
         break;
       case "unreachable":
         emit('throw new Error("wasm unreachable");');
+        unreachableDepth = frames.length;
         break;
       case "i32.const":
         push(String((ins.immediates[0] as number) | 0));
@@ -195,31 +455,81 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
         push(String(ins.immediates[0] ?? "0n"));
         break;
       case "f32.const":
-        push(`Math.fround(${Number(ins.immediates[0] ?? 0)})`);
+        push(`Math.fround(${formatFloatConst(Number(ins.immediates[0] ?? 0))})`);
         break;
       case "f64.const":
-        push(String(Number(ins.immediates[0] ?? 0)));
+        push(formatFloatConst(Number(ins.immediates[0] ?? 0)));
         break;
       case "local.get":
         push(getLocal(Number(ins.immediates[0] ?? 0)));
         break;
       case "local.set": {
         const lIdx = Number(ins.immediates[0] ?? 0);
+        const name = getLocal(lIdx);
         const val = pop();
-        emit(`${getLocal(lIdx)} = ${coerceExpr(val, getLocalType(lIdx))};`);
+        materializeVar(name);
+        emit(`${name} = ${coerceExpr(val, getLocalType(lIdx))};`);
         break;
       }
       case "local.tee": {
         const lIdx = Number(ins.immediates[0] ?? 0);
-        const val = pop();
         const name = getLocal(lIdx);
+        const val = pop();
+        materializeVar(name);
         emit(`${name} = ${coerceExpr(val, getLocalType(lIdx))};`);
         push(name);
         break;
       }
-      case "drop":
-        pop();
+      case "global.get": {
+        const gIdx = Number(ins.immediates[0] ?? 0);
+        usedGlobals.add(gIdx);
+        push(`__g${gIdx}`);
         break;
+      }
+      case "global.set": {
+        const gIdx = Number(ins.immediates[0] ?? 0);
+        usedGlobals.add(gIdx);
+        const name = `__g${gIdx}`;
+        const val = pop();
+        materializeCalls();
+        materializeVar(name);
+        const gInfo = moduleInfo?.globals.find((g) => g.index === gIdx);
+        emit(`${name} = ${coerceExpr(val, gInfo?.valType ?? "i32")};`);
+        break;
+      }
+      case "call": {
+        const calleeIdx = Number(ins.immediates[0] ?? 0);
+        calledFuncIndices.add(calleeIdx);
+        const callee = moduleInfo?.functions.find((f) => f.index === calleeIdx);
+        const pCount = callee ? callee.signature.params.length : 0;
+        const callArgs: string[] = [];
+        for (let k = 0; k < pCount; k++) callArgs.unshift(pop());
+        materializeMem();
+        materializeMatching((e) => /\b__g\d+\b/.test(e));
+        const calleeName = sanitizeJsIdent(callee?.exportName, `func_${calleeIdx}`);
+        if (callee?.exportName && callee.exportName !== calleeName) {
+          emit(`// raw WASM callee export: ${sanitizeCommentText(callee.exportName)}`);
+        }
+        calledFuncNames.add(calleeName);
+        if (transitiveMemUsers.has(calleeIdx) || (callee && fnUsesMemory(callee))) {
+          usesMemory = true;
+          callArgs.push("mem");
+        }
+        const callExpr = `${calleeName}(${callArgs.join(", ")})`;
+        if (!callee || callee.signature.results.length > 0) {
+          push(callExpr);
+        } else {
+          emit(`${callExpr};`);
+        }
+        break;
+      }
+      case "drop": {
+        const dropped = pop();
+        if (mayTrapOrHaveSideEffect(dropped)) {
+          emit(`${dropped};`);
+        }
+        break;
+      }
       case "select": {
         const cond = pop();
         const b = pop();
@@ -243,6 +553,22 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
         push(`((mem[${expr}] << 24) >> 24)`);
         break;
       }
+      case "i32.load16_u": {
+        needsView = true;
+        const off = parseMemOffset(ins.immediates);
+        const addr = pop();
+        const expr = off ? `((${addr}) >>> 0) + ${off}` : `(${addr}) >>> 0`;
+        push(`__dv.getUint16(${expr}, true)`);
+        break;
+      }
+      case "i32.load16_s": {
+        needsView = true;
+        const off = parseMemOffset(ins.immediates);
+        const addr = pop();
+        const expr = off ? `((${addr}) >>> 0) + ${off}` : `(${addr}) >>> 0`;
+        push(`__dv.getInt16(${expr}, true)`);
+        break;
+      }
       case "i32.load": {
         needsView = true;
         const off = parseMemOffset(ins.immediates);
@@ -255,8 +581,19 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
         const off = parseMemOffset(ins.immediates);
         const val = pop();
         const addr = pop();
+        materializeMem();
         const expr = off ? `((${addr}) >>> 0) + ${off}` : `(${addr}) >>> 0`;
         emit(`mem[${expr}] = (${val}) & 0xff;`);
+        break;
+      }
+      case "i32.store16": {
+        needsView = true;
+        const off = parseMemOffset(ins.immediates);
+        const val = pop();
+        const addr = pop();
+        materializeMem();
+        const expr = off ? `((${addr}) >>> 0) + ${off}` : `(${addr}) >>> 0`;
+        emit(`__dv.setUint16(${expr}, (${val}) & 0xffff, true);`);
         break;
       }
       case "i32.store": {
@@ -264,8 +601,39 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
         const off = parseMemOffset(ins.immediates);
         const val = pop();
         const addr = pop();
+        materializeMem();
         const expr = off ? `((${addr}) >>> 0) + ${off}` : `(${addr}) >>> 0`;
         emit(`__dv.setInt32(${expr}, (${val}) | 0, true);`);
+        break;
+      }
+      case "memory.copy": {
+        const n = pop();
+        const src = pop();
+        const dst = pop();
+        materializeMem();
+        const tDst = `__mc_d${tmpSeq++}`;
+        const tSrc = `__mc_s${tmpSeq++}`;
+        const tLen = `__mc_n${tmpSeq++}`;
+        emit(`const ${tDst} = (${dst}) >>> 0;`);
+        emit(`const ${tSrc} = (${src}) >>> 0;`);
+        emit(`const ${tLen} = (${n}) >>> 0;`);
+        emit(`if (${tDst} + ${tLen} > mem.length || ${tSrc} + ${tLen} > mem.length) throw new RangeError("memory access out of bounds");`);
+        emit(`mem.copyWithin(${tDst}, ${tSrc}, ${tSrc} + ${tLen});`);
+        break;
+      }
+      case "memory.fill": {
+        const n = pop();
+        const val = pop();
+        const dst = pop();
+        materializeMem();
+        const tDst = `__mf_d${tmpSeq++}`;
+        const tVal = `__mf_v${tmpSeq++}`;
+        const tLen = `__mf_n${tmpSeq++}`;
+        emit(`const ${tDst} = (${dst}) >>> 0;`);
+        emit(`const ${tVal} = (${val}) & 0xff;`);
+        emit(`const ${tLen} = (${n}) >>> 0;`);
+        emit(`if (${tDst} + ${tLen} > mem.length) throw new RangeError("memory access out of bounds");`);
+        emit(`mem.fill(${tVal}, ${tDst}, ${tDst} + ${tLen});`);
         break;
       }
 
@@ -286,10 +654,10 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
       case "i32.add": { const b = pop(); const a = pop(); push(`(((${a}) + (${b})) | 0)`); break; }
       case "i32.sub": { const b = pop(); const a = pop(); push(`(((${a}) - (${b})) | 0)`); break; }
       case "i32.mul": { const b = pop(); const a = pop(); push(`Math.imul(${a}, ${b})`); break; }
-      case "i32.div_s": { const b = pop(); const a = pop(); push(`(Math.trunc(((${a}) | 0) / ((${b}) | 0)) | 0)`); break; }
-      case "i32.div_u": { const b = pop(); const a = pop(); push(`(Math.floor(((${a}) >>> 0) / ((${b}) >>> 0)) | 0)`); break; }
-      case "i32.rem_s": { const b = pop(); const a = pop(); push(`((((${a}) | 0) % ((${b}) | 0)) | 0)`); break; }
-      case "i32.rem_u": { const b = pop(); const a = pop(); push(`((((${a}) >>> 0) % ((${b}) >>> 0)) | 0)`); break; }
+      case "i32.div_s": { needsDivS32 = true; const b = pop(); const a = pop(); push(`divS32(${a}, ${b})`); break; }
+      case "i32.div_u": { needsDivU32 = true; const b = pop(); const a = pop(); push(`divU32(${a}, ${b})`); break; }
+      case "i32.rem_s": { needsRemS32 = true; const b = pop(); const a = pop(); push(`remS32(${a}, ${b})`); break; }
+      case "i32.rem_u": { needsRemU32 = true; const b = pop(); const a = pop(); push(`remU32(${a}, ${b})`); break; }
       case "i32.and": { const b = pop(); const a = pop(); push(`((${a}) & (${b}))`); break; }
       case "i32.or": { const b = pop(); const a = pop(); push(`((${a}) | (${b}))`); break; }
       case "i32.xor": { const b = pop(); const a = pop(); push(`((${a}) ^ (${b}))`); break; }
@@ -299,7 +667,10 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
       case "i32.rotl": { needsRotl32 = true; const b = pop(); const a = pop(); push(`rotl32(${a}, ${b})`); break; }
       case "i32.rotr": { needsRotr32 = true; const b = pop(); const a = pop(); push(`rotr32(${a}, ${b})`); break; }
       case "i32.clz": push(`Math.clz32(${pop()})`); break;
+      case "i32.ctz": needsCtz32 = true; push(`ctz32(${pop()})`); break;
       case "i32.popcnt": needsPopcnt32 = true; push(`popcnt32(${pop()})`); break;
+      case "i32.extend8_s": push(`(((${pop()}) << 24) >> 24)`); break;
+      case "i32.extend16_s": push(`(((${pop()}) << 16) >> 16)`); break;
 
       // i64 comparisons & arithmetic (exact BigInt 64-bit two's-complement)
       case "i64.eqz": push(`(((${pop()}) === 0n) ? 1 : 0)`); break;
@@ -316,7 +687,7 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
       case "i64.add": { const b = pop(); const a = pop(); push(`BigInt.asIntN(64, (${a}) + (${b}))`); break; }
       case "i64.sub": { const b = pop(); const a = pop(); push(`BigInt.asIntN(64, (${a}) - (${b}))`); break; }
       case "i64.mul": { const b = pop(); const a = pop(); push(`BigInt.asIntN(64, (${a}) * (${b}))`); break; }
-      case "i64.div_s": { const b = pop(); const a = pop(); push(`BigInt.asIntN(64, (${a}) / (${b}))`); break; }
+      case "i64.div_s": { needsDivS64 = true; const b = pop(); const a = pop(); push(`divS64(${a}, ${b})`); break; }
       case "i64.div_u": { const b = pop(); const a = pop(); push(`BigInt.asIntN(64, BigInt.asUintN(64, ${a}) / BigInt.asUintN(64, ${b}))`); break; }
       case "i64.rem_s": { const b = pop(); const a = pop(); push(`BigInt.asIntN(64, (${a}) % (${b}))`); break; }
       case "i64.rem_u": { const b = pop(); const a = pop(); push(`BigInt.asIntN(64, BigInt.asUintN(64, ${a}) % BigInt.asUintN(64, ${b}))`); break; }
@@ -328,6 +699,9 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
       case "i64.shr_u": { const b = pop(); const a = pop(); push(`BigInt.asIntN(64, BigInt.asUintN(64, ${a}) >> ((${b}) & 63n))`); break; }
       case "i64.rotl": { needsRotl64 = true; const b = pop(); const a = pop(); push(`rotl64(${a}, ${b})`); break; }
       case "i64.rotr": { needsRotr64 = true; const b = pop(); const a = pop(); push(`rotr64(${a}, ${b})`); break; }
+      case "i64.extend8_s": push(`BigInt.asIntN(8, ${pop()})`); break;
+      case "i64.extend16_s": push(`BigInt.asIntN(16, ${pop()})`); break;
+      case "i64.extend32_s": push(`BigInt.asIntN(32, ${pop()})`); break;
 
       // f64 / f32 numeric
       case "f64.add": { const b = pop(); const a = pop(); push(`((${a}) + (${b}))`); break; }
@@ -354,44 +728,69 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
       case "i64.extend_i32_u": push(`BigInt((${pop()}) >>> 0)`); break;
       case "f64.convert_i32_s": push(`Number((${pop()}) | 0)`); break;
       case "f64.convert_i32_u": push(`Number((${pop()}) >>> 0)`); break;
-      case "i32.trunc_f64_s": push(`(Math.trunc(${pop()}) | 0)`); break;
+      case "i32.trunc_f64_s": needsTruncF64S = true; push(`truncF64S(${pop()})`); break;
+      case "i32.trunc_f32_s": needsTruncF32S = true; push(`truncF32S(${pop()})`); break;
 
       // Structured control flow
       case "block": {
+        materializeMutables();
         const label = `blk_${blockSeq++}`;
-        const blkType = ins.immediates[0] as string;
-        const hasRes = blkType !== "void";
-        const rType = hasRes ? (blkType as WasmValType) : undefined;
-        const resultVar = hasRes ? `r_${tmpSeq++}` : undefined;
+        const rType = parseBlockResultType(ins.immediates[0] as string | undefined, moduleInfo);
+        const resultVar = rType ? `r_${tmpSeq++}` : undefined;
         if (resultVar) emit(`let ${resultVar} = ${defaultZeroForType(rType)};`);
         emit(`${label}: {`);
         indent += 1;
-        frames.push({ kind: "block", labelName: label, resultVar, resultType: rType });
+        frames.push({
+          kind: "block",
+          labelName: label,
+          entryStackHeight: stack.length,
+          resultVar,
+          resultType: rType,
+        });
         break;
       }
       case "loop": {
+        materializeMutables();
         const label = `loop_${blockSeq++}`;
+        const rType = parseBlockResultType(ins.immediates[0] as string | undefined, moduleInfo);
+        const resultVar = rType ? `r_${tmpSeq++}` : undefined;
+        if (resultVar) emit(`let ${resultVar} = ${defaultZeroForType(rType)};`);
         emit(`${label}: while (true) {`);
         indent += 1;
-        frames.push({ kind: "loop", labelName: label });
+        frames.push({
+          kind: "loop",
+          labelName: label,
+          entryStackHeight: stack.length,
+          resultVar,
+          resultType: rType,
+        });
         break;
       }
       case "if": {
         const cond = pop();
-        const blkType = ins.immediates[0] as string;
-        const hasRes = blkType !== "void";
-        const rType = hasRes ? (blkType as WasmValType) : undefined;
-        const resultVar = hasRes ? `r_${tmpSeq++}` : undefined;
+        materializeMutables();
+        const label = `if_${blockSeq++}`;
+        const rType = parseBlockResultType(ins.immediates[0] as string | undefined, moduleInfo);
+        const resultVar = rType ? `r_${tmpSeq++}` : undefined;
         if (resultVar) emit(`let ${resultVar} = ${defaultZeroForType(rType)};`);
-        emit(`if ((${cond}) !== 0) {`);
+        emit(`${label}: if ((${cond}) !== 0) {`);
         indent += 1;
-        frames.push({ kind: "if", labelName: `if_${blockSeq++}`, resultVar, resultType: rType });
+        frames.push({
+          kind: "if",
+          labelName: label,
+          entryStackHeight: stack.length,
+          resultVar,
+          resultType: rType,
+        });
         break;
       }
       case "else": {
         const top = frames[frames.length - 1];
-        if (top?.resultVar && stack.length > 0) {
-          emit(`${top.resultVar} = ${coerceExpr(pop(), top.resultType)};`);
+        if (top) {
+          if (top.resultVar && stack.length > top.entryStackHeight) {
+            emit(`${top.resultVar} = ${coerceExpr(pop(), top.resultType)};`);
+          }
+          stack.length = top.entryStackHeight;
         }
         indent = Math.max(1, indent - 1);
         emit("} else {");
@@ -400,8 +799,11 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
       }
       case "end": {
         const top = frames.pop();
-        if (top?.resultVar && stack.length > 0) {
-          emit(`${top.resultVar} = ${coerceExpr(pop(), top.resultType)};`);
+        if (top) {
+          if (top.resultVar && stack.length > top.entryStackHeight) {
+            emit(`${top.resultVar} = ${coerceExpr(pop(), top.resultType)};`);
+          }
+          stack.length = top.entryStackHeight;
         }
         if (top?.kind === "loop") {
           emit("break;");
@@ -417,10 +819,13 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
         const depth = Number(ins.immediates[0] ?? 0);
         const target = frames[frames.length - 1 - depth];
         if (target) {
-          if (target.kind === "loop") emit(`continue ${target.labelName};`);
-          else if (target.kind === "func") emit(`return ${coerceExpr(pop(), resultType)};`);
-          else emit(`break ${target.labelName};`);
+          const needsVal =
+            (target.kind === "func" && fn.signature.results.length > 0) ||
+            (target.kind !== "loop" && target.resultVar !== undefined);
+          const valExpr = needsVal ? pop() : undefined;
+          emit(formatBranchAction(depth, valExpr));
         }
+        unreachableDepth = frames.length;
         break;
       }
       case "br_if": {
@@ -428,10 +833,41 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
         const cond = pop();
         const target = frames[frames.length - 1 - depth];
         if (target) {
-          if (target.kind === "loop") emit(`if ((${cond}) !== 0) continue ${target.labelName};`);
-          else if (target.kind === "func") emit(`if ((${cond}) !== 0) return ${coerceExpr(pop(), resultType)};`);
-          else emit(`if ((${cond}) !== 0) break ${target.labelName};`);
+          const needsVal =
+            (target.kind === "func" && fn.signature.results.length > 0) ||
+            (target.kind !== "loop" && target.resultVar !== undefined);
+          // CRITICAL: br_if PEEKS the top value without destroying it for fallthrough!
+          const valExpr = needsVal ? peek() : undefined;
+          emit(`if ((${cond}) !== 0) ${formatBranchAction(depth, valExpr)}`);
         }
+        break;
+      }
+      case "br_table": {
+        const indexExpr = pop();
+        const targets: number[] = [];
+        let defDepth = 0;
+        for (const imm of ins.immediates) {
+          if (typeof imm === "string" && imm.startsWith("default=")) {
+            defDepth = Number(imm.slice(8)) || 0;
+          } else {
+            targets.push(Number(imm) || 0);
+          }
+        }
+        const defTarget = frames[frames.length - 1 - defDepth];
+        const needsVal =
+          defTarget !== undefined &&
+          ((defTarget.kind === "func" && fn.signature.results.length > 0) ||
+            (defTarget.kind !== "loop" && defTarget.resultVar !== undefined));
+        const valExpr = needsVal ? pop() : undefined;
+        emit(`switch ((${indexExpr}) >>> 0) {`);
+        indent += 1;
+        for (let tIdx = 0; tIdx < targets.length; tIdx++) {
+          emit(`case ${tIdx}: ${formatBranchAction(targets[tIdx]!, valExpr)}`);
+        }
+        emit(`default: ${formatBranchAction(defDepth, valExpr)}`);
+        indent = Math.max(1, indent - 1);
+        emit("}");
+        unreachableDepth = frames.length;
         break;
       }
       case "return": {
@@ -440,6 +876,7 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
         } else {
           emit("return;");
         }
+        unreachableDepth = frames.length;
         break;
       }
       default:
@@ -448,16 +885,118 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
     }
   }
 
-  if (fn.signature.results.length > 0 && stack.length > 0) {
+  if (unreachableDepth === null && fn.signature.results.length > 0 && stack.length > 0) {
     emit(`return ${coerceExpr(pop(), resultType)};`);
   }
 
+  const fnName = sanitizeJsIdent(fn.exportName, `func_${fn.index}`);
+  const params = localNames.slice(0, paramCount);
+  const sigParams = usesMemory ? [...params, "mem"] : params;
+  const viewInit = needsView ? ["  const __dv = new DataView(mem.buffer, mem.byteOffset, mem.byteLength);"] : [];
+  const rawComment =
+    fn.exportName && fn.exportName !== fnName
+      ? [`// raw WASM export: ${sanitizeCommentText(fn.exportName)}`]
+      : [];
+  const fnCode = [
+    ...rawComment,
+    `function ${fnName}(${sigParams.join(", ")}) {`,
+    ...viewInit,
+    ...lines,
+    "}",
+  ].join("\n");
+
+  return {
+    fnName,
+    fnCode,
+    usesMemory,
+    needsRotl32,
+    needsRotr32,
+    needsCtz32,
+    needsPopcnt32,
+    needsRotl64,
+    needsRotr64,
+    needsDivS32,
+    needsDivU32,
+    needsRemS32,
+    needsRemU32,
+    needsDivS64,
+    needsTruncF64S,
+    needsTruncF32S,
+    usedGlobals,
+    calledFuncIndices,
+  };
+}
+
+/**
+ * Symbolically lifts WebAssembly 1.0 stack bytecode into clean, bit-exact JavaScript/TypeScript
+ * supporting `i32`, `i64` (BigInt), `f32`/`f64`, Linear Memory (`i32.load*`/`i32.store*`),
+ * Section 6 globals, multi-function `call`, bit-rotations, `ctz`, sign-extension, `br_table`,
+ * structured `if/else`, `block`, `loop`, `br`, `br_if`, and trap-exact division/remainder.
+ */
+export function liftWasmFunction(fn: WasmFunctionBody, moduleInfo?: WasmModuleInfo): LiftedFunction {
+  const transitiveMemUsers = computeTransitiveMemoryUsage(moduleInfo, fn);
+  const main = liftFunctionBodyCore(fn, moduleInfo, transitiveMemUsers);
+  const visited = new Set<number>([fn.index]);
+  const helperFns: string[] = [];
+  const queue = [...main.calledFuncIndices];
+
+  let needsRotl32 = main.needsRotl32;
+  let needsRotr32 = main.needsRotr32;
+  let needsCtz32 = main.needsCtz32;
+  let needsPopcnt32 = main.needsPopcnt32;
+  let needsRotl64 = main.needsRotl64;
+  let needsRotr64 = main.needsRotr64;
+  let needsDivS32 = main.needsDivS32;
+  let needsDivU32 = main.needsDivU32;
+  let needsRemS32 = main.needsRemS32;
+  let needsRemU32 = main.needsRemU32;
+  let needsDivS64 = main.needsDivS64;
+  let needsTruncF64S = main.needsTruncF64S;
+  let needsTruncF32S = main.needsTruncF32S;
+  const usedGlobals = new Set<number>(main.usedGlobals);
+
+  if (moduleInfo) {
+    while (queue.length > 0) {
+      const idx = queue.shift()!;
+      if (visited.has(idx)) continue;
+      visited.add(idx);
+      const callee = moduleInfo.functions.find((f) => f.index === idx);
+      if (!callee) continue;
+      const liftedCallee = liftFunctionBodyCore(callee, moduleInfo, transitiveMemUsers);
+      helperFns.push(liftedCallee.fnCode);
+      needsRotl32 ||= liftedCallee.needsRotl32;
+      needsRotr32 ||= liftedCallee.needsRotr32;
+      needsCtz32 ||= liftedCallee.needsCtz32;
+      needsPopcnt32 ||= liftedCallee.needsPopcnt32;
+      needsRotl64 ||= liftedCallee.needsRotl64;
+      needsRotr64 ||= liftedCallee.needsRotr64;
+      needsDivS32 ||= liftedCallee.needsDivS32;
+      needsDivU32 ||= liftedCallee.needsDivU32;
+      needsRemS32 ||= liftedCallee.needsRemS32;
+      needsRemU32 ||= liftedCallee.needsRemU32;
+      needsDivS64 ||= liftedCallee.needsDivS64;
+      needsTruncF64S ||= liftedCallee.needsTruncF64S;
+      needsTruncF32S ||= liftedCallee.needsTruncF32S;
+      for (const g of liftedCallee.usedGlobals) usedGlobals.add(g);
+      for (const c of liftedCallee.calledFuncIndices) {
+        if (!visited.has(c)) queue.push(c);
+      }
+    }
+  }
+
   const helpers: string[] = [];
+  for (const gIdx of [...usedGlobals].sort((a, b) => a - b)) {
+    const gInfo = moduleInfo?.globals.find((g) => g.index === gIdx);
+    helpers.push(`let __g${gIdx} = ${formatGlobalInit(gInfo)};`);
+  }
   if (needsRotl32) {
     helpers.push("function rotl32(v, s) { s &= 31; return ((v << s) | (v >>> (32 - s))) | 0; }");
   }
   if (needsRotr32) {
     helpers.push("function rotr32(v, s) { s &= 31; return ((v >>> s) | (v << (32 - s))) | 0; }");
+  }
+  if (needsCtz32) {
+    helpers.push("function ctz32(v) { v |= 0; return v === 0 ? 32 : 31 - Math.clz32(v & -v); }");
   }
   if (needsRotl64) {
     helpers.push("function rotl64(v, s) { const u = BigInt.asUintN(64, v); const k = BigInt(s) & 63n; return BigInt.asIntN(64, (u << k) | (u >> (64n - k))); }");
@@ -470,25 +1009,53 @@ export function liftWasmFunction(fn: WasmFunctionBody): LiftedFunction {
       "function popcnt32(v) { v = v - ((v >>> 1) & 0x55555555); v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; }",
     );
   }
+  if (needsDivS32) {
+    helpers.push(
+      'function divS32(a, b) { a |= 0; b |= 0; if (b === 0) throw new RangeError("integer divide by zero"); if (a === -2147483648 && b === -1) throw new RangeError("integer overflow"); return Math.trunc(a / b) | 0; }',
+    );
+  }
+  if (needsDivU32) {
+    helpers.push(
+      'function divU32(a, b) { b >>>= 0; if (b === 0) throw new RangeError("integer divide by zero"); return Math.floor((a >>> 0) / b) | 0; }',
+    );
+  }
+  if (needsRemS32) {
+    helpers.push(
+      'function remS32(a, b) { a |= 0; b |= 0; if (b === 0) throw new RangeError("integer divide by zero"); return (a % b) | 0; }',
+    );
+  }
+  if (needsRemU32) {
+    helpers.push(
+      'function remU32(a, b) { b >>>= 0; if (b === 0) throw new RangeError("integer divide by zero"); return ((a >>> 0) % b) | 0; }',
+    );
+  }
+  if (needsDivS64) {
+    helpers.push(
+      'function divS64(a, b) { if (b === 0n) throw new RangeError("integer divide by zero"); if (a === -9223372036854775808n && b === -1n) throw new RangeError("integer overflow"); return BigInt.asIntN(64, a / b); }',
+    );
+  }
+  if (needsTruncF64S) {
+    helpers.push(
+      'function truncF64S(v) { v = Number(v); if (!Number.isFinite(v)) throw new RangeError("invalid conversion to integer"); const t = Math.trunc(v); if (t < -2147483648 || t > 2147483647) throw new RangeError("integer overflow"); return t | 0; }',
+    );
+  }
+  if (needsTruncF32S) {
+    helpers.push(
+      'function truncF32S(v) { v = Math.fround(v); if (!Number.isFinite(v)) throw new RangeError("invalid conversion to integer"); const t = Math.trunc(v); if (t < -2147483648 || t > 2147483647) throw new RangeError("integer overflow"); return t | 0; }',
+    );
+  }
 
-  const fnName = fn.exportName || `func_${fn.index}`;
-  const params = localNames.slice(0, paramCount);
-  const sigParams = usesMemory ? [...params, "mem"] : params;
-  const viewInit = needsView ? ["  const __dv = new DataView(mem.buffer, mem.byteOffset, mem.byteLength);"] : [];
-  const body = [
-    ...helpers,
-    `function ${fnName}(${sigParams.join(", ")}) {`,
-    ...viewInit,
-    ...lines,
-    "}",
-  ].join("\n");
+  const fnName = main.fnName;
+  const params = fn.signature.params.map((_, i) => `p${i}`);
+  const resultType = fn.signature.results[0];
+  const body = [...helpers, ...helperFns, main.fnCode].join("\n");
 
   return {
     exportName: fnName,
     params,
     paramTypes: [...fn.signature.params],
     returnType: resultType ?? "void",
-    usesMemory,
+    usesMemory: main.usesMemory,
     sourceCode: body,
     disassembly: formatDisassembly(fn),
     fingerprints: fingerprintWasmFunction(fn),

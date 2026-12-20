@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { diffWasmBinaries } from "./binary-diff.js";
@@ -7,6 +7,20 @@ import { analyzeBinaryForensics } from "./forensics.js";
 import { proveWasmEquivalence } from "./oracle.js";
 import { decodeWasmModule } from "./wasm-decoder.js";
 import { liftWasmFunction } from "./wasm-lifter.js";
+
+const MAX_MCP_FILE_BYTES = 10 * 1024 * 1024; // 10MB cap
+
+function readFileCapped(filePath: string): Uint8Array {
+  const resolved = resolve(filePath);
+  const st = statSync(resolved);
+  if (!st.isFile()) {
+    throw new Error(`Path is not a regular file: ${resolved}`);
+  }
+  if (st.size > MAX_MCP_FILE_BYTES) {
+    throw new Error(`File exceeds maximum allowed size (${MAX_MCP_FILE_BYTES} bytes): ${st.size} bytes`);
+  }
+  return new Uint8Array(readFileSync(resolved));
+}
 
 interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -90,7 +104,7 @@ export async function handleBinoracleMcp(req: JsonRpcRequest): Promise<Record<st
       result: {
         protocolVersion: "2024-11-05",
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "binoracle", version: "0.2.0" },
+        serverInfo: { name: "binoracle", version: "0.3.0" },
       },
     };
   }
@@ -102,8 +116,8 @@ export async function handleBinoracleMcp(req: JsonRpcRequest): Promise<Record<st
     const args = (params?.arguments ?? {}) as Record<string, unknown>;
     try {
       if (toolName === "diff_wasm_binaries") {
-        const leftBytes = new Uint8Array(readFileSync(resolve(String(args.leftPath ?? ""))));
-        const rightBytes = new Uint8Array(readFileSync(resolve(String(args.rightPath ?? ""))));
+        const leftBytes = readFileCapped(String(args.leftPath ?? ""));
+        const rightBytes = readFileCapped(String(args.rightPath ?? ""));
         const vecs = typeof args.vectorCount === "number" ? args.vectorCount : 500;
         const report = diffWasmBinaries(leftBytes, rightBytes, vecs);
         return {
@@ -113,8 +127,7 @@ export async function handleBinoracleMcp(req: JsonRpcRequest): Promise<Record<st
         };
       }
 
-      const filePath = resolve(String(args.filePath ?? ""));
-      const bytes = new Uint8Array(readFileSync(filePath));
+      const bytes = readFileCapped(String(args.filePath ?? ""));
 
       if (toolName === "inspect_binary") {
         const forensics = analyzeBinaryForensics(bytes);
@@ -130,7 +143,7 @@ export async function handleBinoracleMcp(req: JsonRpcRequest): Promise<Record<st
 
       if (toolName === "disassemble_and_lift_wasm") {
         const mod = decodeWasmModule(bytes);
-        const lifted = mod.functions.map((f) => liftWasmFunction(f));
+        const lifted = mod.functions.map((f) => liftWasmFunction(f, mod));
         return {
           jsonrpc: "2.0",
           id,
@@ -190,18 +203,38 @@ export async function handleBinoracleMcp(req: JsonRpcRequest): Promise<Record<st
 }
 
 export function startBinoracleMcp(): void {
+  process.on("unhandledRejection", (reason) => {
+    process.stderr.write(
+      `binoracle mcp unhandled rejection: ${reason instanceof Error ? reason.message : String(reason)}\n`,
+    );
+  });
+
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  rl.on("line", async (line) => {
-    const trimmed = line.trim();
-    if (!trimmed) return;
-    let req: JsonRpcRequest;
-    try {
-      req = JSON.parse(trimmed) as JsonRpcRequest;
-    } catch {
-      process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } })}\n`);
-      return;
-    }
-    const resp = await handleBinoracleMcp(req);
-    if (resp) process.stdout.write(`${JSON.stringify(resp)}\n`);
+  rl.on("line", (line) => {
+    void (async () => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      let req: JsonRpcRequest;
+      try {
+        req = JSON.parse(trimmed) as JsonRpcRequest;
+      } catch {
+        process.stdout.write(
+          `${JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } })}\n`,
+        );
+        return;
+      }
+      try {
+        const resp = await handleBinoracleMcp(req);
+        if (resp) process.stdout.write(`${JSON.stringify(resp)}\n`);
+      } catch (err) {
+        process.stdout.write(
+          `${JSON.stringify({
+            jsonrpc: "2.0",
+            id: req.id ?? null,
+            error: { code: -32603, message: err instanceof Error ? err.message : String(err) },
+          })}\n`,
+        );
+      }
+    })();
   });
 }

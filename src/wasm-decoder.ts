@@ -1,8 +1,10 @@
 import { computeShannonEntropy } from "./forensics.js";
 import type {
   BinarySectionInfo,
+  WasmDataSegmentInfo,
   WasmFuncType,
   WasmFunctionBody,
+  WasmGlobalInfo,
   WasmInstruction,
   WasmModuleInfo,
   WasmValType,
@@ -80,6 +82,22 @@ class BinaryCursor {
     return BigInt.asIntN(64, result);
   }
 
+  readS33LEB(): number {
+    let result = 0n;
+    let shift = 0n;
+    let byte = 0;
+    do {
+      byte = this.readByte();
+      result |= BigInt(byte & 0x7f) << shift;
+      shift += 7n;
+      if (shift > 35n) throw new Error("LEB128 s33 overflow");
+    } while ((byte & 0x80) !== 0);
+    if (shift < 33n && (byte & 0x40) !== 0) {
+      result |= (~0n) << shift;
+    }
+    return Number(BigInt.asIntN(33, result));
+  }
+
   readF32(): number {
     if (this.pos + 4 > this.buf.length) throw new Error("Unexpected EOF reading f32");
     const v = this.view.getFloat32(this.pos, true);
@@ -137,9 +155,75 @@ function decodeValType(byte: number): WasmValType {
   }
 }
 
-function decodeBlockType(byte: number): string {
-  if (byte === 0x40) return "void";
-  return decodeValType(byte);
+const MAX_TOTAL_LOCALS = 50_000;
+
+const VALID_NEGATIVE_BLOCKTYPES = new Set([
+  -1,  // 0x7f i32
+  -2,  // 0x7e i64
+  -3,  // 0x7d f32
+  -4,  // 0x7c f64
+  -5,  // 0x7b v128
+  -16, // 0x70 funcref
+  -17, // 0x6f externref
+  -64, // 0x40 void
+]);
+
+function decodeBlockType(cur: BinaryCursor, types: WasmFuncType[]): string {
+  const v = cur.readS33LEB();
+  if (v === -64) return "void";
+  if (v < 0) {
+    if (!VALID_NEGATIVE_BLOCKTYPES.has(v)) {
+      throw new Error(`Invalid WASM negative blocktype: ${v}`);
+    }
+    return decodeValType(v & 0x7f);
+  }
+  const ft = types[v];
+  if (ft) {
+    return `type[${v}]:(${ft.params.join(",")})->(${ft.results.join(",") || "void"})`;
+  }
+  return `type[${v}]`;
+}
+
+function readConstExpr(cur: BinaryCursor): number | string {
+  let value: number | string = 0;
+  let terminated = false;
+  while (cur.pos < cur.length) {
+    const op = cur.readByte();
+    if (op === 0x0b) {
+      terminated = true;
+      break;
+    }
+    switch (op) {
+      case 0x41:
+        value = cur.readI32LEB();
+        break;
+      case 0x42:
+        value = `${cur.readI64LEB()}n`;
+        break;
+      case 0x43:
+        value = cur.readF32();
+        break;
+      case 0x44:
+        value = cur.readF64();
+        break;
+      case 0x23:
+        value = `global[${cur.readU32LEB()}]`;
+        break;
+      case 0xd0:
+        cur.readByte();
+        value = "null";
+        break;
+      case 0xd2:
+        value = `func[${cur.readU32LEB()}]`;
+        break;
+      default:
+        throw new Error(`Unsupported opcode 0x${op.toString(16)} in WASM constant expression`);
+    }
+  }
+  if (!terminated) {
+    throw new Error("Unterminated WASM constant expression (missing 0x0b end opcode)");
+  }
+  return value;
 }
 
 const SIMPLE_OPCODES: Record<number, string> = {
@@ -256,7 +340,7 @@ const SIMPLE_OPCODES: Record<number, string> = {
   0xa4: "f64.min",
   0xa5: "f64.max",
   0xa6: "f64.copysign",
-  // conversions
+  // conversions & reinterpret & sign-extension
   0xa7: "i32.wrap_i64",
   0xa8: "i32.trunc_f32_s",
   0xa9: "i32.trunc_f32_u",
@@ -264,12 +348,40 @@ const SIMPLE_OPCODES: Record<number, string> = {
   0xab: "i32.trunc_f64_u",
   0xac: "i64.extend_i32_s",
   0xad: "i64.extend_i32_u",
+  0xae: "i64.trunc_f32_s",
+  0xaf: "i64.trunc_f32_u",
+  0xb0: "i64.trunc_f64_s",
+  0xb1: "i64.trunc_f64_u",
   0xb2: "f32.convert_i32_s",
   0xb3: "f32.convert_i32_u",
+  0xb4: "f32.convert_i64_s",
+  0xb5: "f32.convert_i64_u",
   0xb6: "f32.demote_f64",
   0xb7: "f64.convert_i32_s",
   0xb8: "f64.convert_i32_u",
+  0xb9: "f64.convert_i64_s",
+  0xba: "f64.convert_i64_u",
   0xbb: "f64.promote_f32",
+  0xbc: "i32.reinterpret_f32",
+  0xbd: "i64.reinterpret_f64",
+  0xbe: "f32.reinterpret_i32",
+  0xbf: "f64.reinterpret_i64",
+  0xc0: "i32.extend8_s",
+  0xc1: "i32.extend16_s",
+  0xc2: "i64.extend8_s",
+  0xc3: "i64.extend16_s",
+  0xc4: "i64.extend32_s",
+};
+
+const FC_SAT_TRUNC_OPCODES: Record<number, string> = {
+  0x00: "i32.trunc_sat_f32_s",
+  0x01: "i32.trunc_sat_f32_u",
+  0x02: "i32.trunc_sat_f64_s",
+  0x03: "i32.trunc_sat_f64_u",
+  0x04: "i64.trunc_sat_f32_s",
+  0x05: "i64.trunc_sat_f32_u",
+  0x06: "i64.trunc_sat_f64_s",
+  0x07: "i64.trunc_sat_f64_u",
 };
 
 const MEMORY_OPCODES: Record<number, string> = {
@@ -298,7 +410,11 @@ const MEMORY_OPCODES: Record<number, string> = {
   0x3e: "i64.store32",
 };
 
-function decodeInstructions(codeBytes: Uint8Array, baseOffset: number): WasmInstruction[] {
+function decodeInstructions(
+  codeBytes: Uint8Array,
+  baseOffset: number,
+  types: WasmFuncType[] = [],
+): WasmInstruction[] {
   const cur = new BinaryCursor(codeBytes);
   const instructions: WasmInstruction[] = [];
 
@@ -325,13 +441,13 @@ function decodeInstructions(codeBytes: Uint8Array, baseOffset: number): WasmInst
 
     switch (op) {
       case 0x02:
-        instructions.push({ offset, opcode: op, mnemonic: "block", immediates: [decodeBlockType(cur.readByte())] });
+        instructions.push({ offset, opcode: op, mnemonic: "block", immediates: [decodeBlockType(cur, types)] });
         break;
       case 0x03:
-        instructions.push({ offset, opcode: op, mnemonic: "loop", immediates: [decodeBlockType(cur.readByte())] });
+        instructions.push({ offset, opcode: op, mnemonic: "loop", immediates: [decodeBlockType(cur, types)] });
         break;
       case 0x04:
-        instructions.push({ offset, opcode: op, mnemonic: "if", immediates: [decodeBlockType(cur.readByte())] });
+        instructions.push({ offset, opcode: op, mnemonic: "if", immediates: [decodeBlockType(cur, types)] });
         break;
       case 0x0c:
         instructions.push({ offset, opcode: op, mnemonic: "br", immediates: [cur.readU32LEB()] });
@@ -359,6 +475,13 @@ function decodeInstructions(codeBytes: Uint8Array, baseOffset: number): WasmInst
         const typeIdx = cur.readU32LEB();
         const tableIdx = cur.readU32LEB();
         instructions.push({ offset, opcode: op, mnemonic: "call_indirect", immediates: [typeIdx, tableIdx] });
+        break;
+      }
+      case 0x1c: {
+        const count = cur.readU32LEB();
+        const valTypes: string[] = [];
+        for (let i = 0; i < count; i++) valTypes.push(decodeValType(cur.readByte()));
+        instructions.push({ offset, opcode: op, mnemonic: "select", immediates: valTypes });
         break;
       }
       case 0x20:
@@ -394,6 +517,57 @@ function decodeInstructions(codeBytes: Uint8Array, baseOffset: number): WasmInst
       case 0x44:
         instructions.push({ offset, opcode: op, mnemonic: "f64.const", immediates: [cur.readF64()] });
         break;
+      case 0xfc: {
+        const subOp = cur.readU32LEB();
+        const combined = (0xfc << 8) | (subOp & 0xff);
+        if (FC_SAT_TRUNC_OPCODES[subOp]) {
+          instructions.push({
+            offset,
+            opcode: combined,
+            mnemonic: FC_SAT_TRUNC_OPCODES[subOp]!,
+            immediates: [],
+          });
+        } else if (subOp === 0x08) {
+          const dataIdx = cur.readU32LEB();
+          const memIdx = cur.readByte();
+          instructions.push({ offset, opcode: combined, mnemonic: "memory.init", immediates: [dataIdx, memIdx] });
+        } else if (subOp === 0x09) {
+          const dataIdx = cur.readU32LEB();
+          instructions.push({ offset, opcode: combined, mnemonic: "data.drop", immediates: [dataIdx] });
+        } else if (subOp === 0x0a) {
+          const dstMem = cur.readByte();
+          const srcMem = cur.readByte();
+          instructions.push({ offset, opcode: combined, mnemonic: "memory.copy", immediates: [dstMem, srcMem] });
+        } else if (subOp === 0x0b) {
+          const memIdx = cur.readByte();
+          instructions.push({ offset, opcode: combined, mnemonic: "memory.fill", immediates: [memIdx] });
+        } else if (subOp === 0x0c) {
+          const elemIdx = cur.readU32LEB();
+          const tableIdx = cur.readU32LEB();
+          instructions.push({ offset, opcode: combined, mnemonic: "table.init", immediates: [elemIdx, tableIdx] });
+        } else if (subOp === 0x0d) {
+          const elemIdx = cur.readU32LEB();
+          instructions.push({ offset, opcode: combined, mnemonic: "elem.drop", immediates: [elemIdx] });
+        } else if (subOp === 0x0e) {
+          const dstTable = cur.readU32LEB();
+          const srcTable = cur.readU32LEB();
+          instructions.push({ offset, opcode: combined, mnemonic: "table.copy", immediates: [dstTable, srcTable] });
+        } else if (subOp === 0x0f) {
+          instructions.push({ offset, opcode: combined, mnemonic: "table.grow", immediates: [cur.readU32LEB()] });
+        } else if (subOp === 0x10) {
+          instructions.push({ offset, opcode: combined, mnemonic: "table.size", immediates: [cur.readU32LEB()] });
+        } else if (subOp === 0x11) {
+          instructions.push({ offset, opcode: combined, mnemonic: "table.fill", immediates: [cur.readU32LEB()] });
+        } else {
+          instructions.push({
+            offset,
+            opcode: combined,
+            mnemonic: `op_0xfc_${subOp.toString(16).padStart(2, "0")}`,
+            immediates: [],
+          });
+        }
+        break;
+      }
       default:
         instructions.push({
           offset,
@@ -430,11 +604,14 @@ export function decodeWasmModule(bytes: Uint8Array): WasmModuleInfo {
   cur.pos = 8;
 
   const types: WasmFuncType[] = [];
+  const globals: WasmGlobalInfo[] = [];
+  const dataSegments: WasmDataSegmentInfo[] = [];
   const funcTypeIndices: number[] = [];
   const exports: WasmModuleInfo["exports"] = [];
   const functions: WasmFunctionBody[] = [];
   const sections: BinarySectionInfo[] = [];
   let importedFuncCount = 0;
+  let importedGlobalCount = 0;
   let hasMemory = false;
 
   while (cur.pos < cur.length) {
@@ -488,6 +665,7 @@ export function decodeWasmModule(bytes: Uint8Array): WasmModuleInfo {
         } else if (kind === 0x03) {
           secCur.readByte();
           secCur.readByte();
+          importedGlobalCount += 1;
         }
       }
     } else if (secId === 3) {
@@ -498,6 +676,19 @@ export function decodeWasmModule(bytes: Uint8Array): WasmModuleInfo {
     } else if (secId === 5) {
       const count = secCur.readU32LEB();
       if (count > 0) hasMemory = true;
+    } else if (secId === 6) {
+      const count = secCur.readU32LEB();
+      for (let i = 0; i < count; i++) {
+        const valType = decodeValType(secCur.readByte());
+        const mutable = secCur.readByte() === 0x01;
+        const initValue = readConstExpr(secCur);
+        globals.push({
+          index: importedGlobalCount + i,
+          valType,
+          mutable,
+          initValue,
+        });
+      }
     } else if (secId === 7) {
       const count = secCur.readU32LEB();
       const kindNames: Record<number, "func" | "table" | "memory" | "global"> = {
@@ -524,14 +715,19 @@ export function decodeWasmModule(bytes: Uint8Array): WasmModuleInfo {
 
         const localDeclCount = bodyCur.readU32LEB();
         const locals: WasmValType[] = [];
+        let totalLocals = 0;
         for (let d = 0; d < localDeclCount; d++) {
           const n = bodyCur.readU32LEB();
           const t = decodeValType(bodyCur.readByte());
+          if (n > MAX_TOTAL_LOCALS || totalLocals + n > MAX_TOTAL_LOCALS) {
+            throw new Error(`WASM function locals exceed safety cap (${MAX_TOTAL_LOCALS})`);
+          }
+          totalLocals += n;
           for (let k = 0; k < n; k++) locals.push(t);
         }
 
         const instrBytes = bodyBytes.subarray(bodyCur.pos);
-        const instructions = decodeInstructions(instrBytes, bodyOffset + bodyCur.pos);
+        const instructions = decodeInstructions(instrBytes, bodyOffset + bodyCur.pos, types);
         const funcIndex = importedFuncCount + i;
         const typeIndex = funcTypeIndices[i] ?? 0;
         const signature = types[typeIndex] ?? { params: [], results: [] };
@@ -547,6 +743,34 @@ export function decodeWasmModule(bytes: Uint8Array): WasmModuleInfo {
           rawCodeBytes: bodySize,
         });
       }
+    } else if (secId === 11) {
+      const count = secCur.readU32LEB();
+      for (let i = 0; i < count; i++) {
+        const flags = secCur.readU32LEB();
+        let memIdx = 0;
+        let offset = 0;
+        let passive = false;
+        if (flags === 0) {
+          const init = readConstExpr(secCur);
+          offset = typeof init === "number" ? init : 0;
+        } else if (flags === 1) {
+          passive = true;
+        } else if (flags === 2) {
+          memIdx = secCur.readU32LEB();
+          const init = readConstExpr(secCur);
+          offset = typeof init === "number" ? init : 0;
+        } else {
+          throw new Error(`Invalid WASM data segment flags: ${flags}`);
+        }
+        const byteLen = secCur.readU32LEB();
+        const segBytes = new Uint8Array(secCur.readBytes(byteLen));
+        dataSegments.push({
+          offset,
+          bytes: segBytes,
+          ...(passive ? { passive: true } : {}),
+          ...(memIdx !== 0 ? { memoryIndex: memIdx } : {}),
+        });
+      }
     }
   }
 
@@ -557,7 +781,7 @@ export function decodeWasmModule(bytes: Uint8Array): WasmModuleInfo {
   }
 
   const memoryExportName = exports.find((e) => e.kind === "memory")?.name;
-  return { version, types, exports, functions, sections, hasMemory, memoryExportName };
+  return { version, types, globals, dataSegments, exports, functions, sections, hasMemory, memoryExportName };
 }
 
 export function formatDisassembly(fn: WasmFunctionBody): string {
