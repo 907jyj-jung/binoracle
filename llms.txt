@@ -15,6 +15,7 @@
 - Quick Install: `git clone https://github.com/907jyj-jung/binoracle.git && cd binoracle && npm ci && npm run build`
 
 ## Verified Public API Surface (AST-Extracted)
+- `export function diffWasmBinaries(leftBytes: Uint8Array, rightBytes: Uint8Array, vectorCount = 500): BinaryDiffReport` (src/binary-diff.ts)
 - `export class LlmCegisDriver` (src/cegis.ts)
 - `export function runCegisLoop(options: {
   wasmBytes: Uint8Array;
@@ -23,25 +24,21 @@
   maxIterations?: number;
   vectorCount?: number;
 }): Promise<CegisResult>` (src/cegis.ts)
+- `export function buildWasmCfg(fn: WasmFunctionBody): ControlFlowGraph` (src/cfg.ts)
+- `export function renderCfgMermaid(cfg: ControlFlowGraph): string` (src/cfg.ts)
+- `export function renderCfgDot(cfg: ControlFlowGraph): string` (src/cfg.ts)
+- `export function renderCfgSvg(cfg: ControlFlowGraph): string` (src/cfg.ts)
 - `export function assembleSingleExportWasm(options: {
   exportName: string;
-  paramCount: number;
+  paramCount?: number;
+  paramTypes?: WasmValType[];
+  resultType?: WasmValType;
   extraI32Locals?: number;
+  extraLocals?: WasmValType[];
+  memoryPages?: number;
   bodyOpcodes: number[];
 }): Uint8Array` (src/demo-binaries.ts)
 - `export function getDemoChallenges(): DemoChallenge[]` (src/demo-binaries.ts)
 - `export function computeShannonEntropy(bytes: Uint8Array): number` (src/forensics.ts)
 - `export function extractAsciiStrings(bytes: Uint8Array, minLen = 4, maxStrings = 30): string[]` (src/forensics.ts)
 - `export function formatHexDump(bytes: Uint8Array, maxBytes = 256): string` (src/forensics.ts)
-- `export function analyzeBinaryForensics(bytes: Uint8Array): BinaryForensicsReport` (src/forensics.ts)
-- `export function handleBinoracleMcp(req: JsonRpcRequest): Promise<Record<string, unknown> | null>` (src/mcp-server.ts)
-- `export function startBinoracleMcp(): void` (src/mcp-server.ts)
-- `export function proveWasmEquivalence(options: {
-  wasmBytes: Uint8Array;
-  exportName: string;
-  paramCount: number;
-  candidateCode: string;
-  vectorCount?: number;
-  maxCounterexamples?: number;
-}): EquivalenceProof` (src/oracle.ts)
-- `export function decodeWasmModule(bytes: Uint8Array): WasmModuleInfo` (src/wasm-decoder.ts)

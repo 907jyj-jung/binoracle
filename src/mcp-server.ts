@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { diffWasmBinaries } from "./binary-diff.js";
+import { buildWasmCfg, renderCfgMermaid } from "./cfg.js";
 import { analyzeBinaryForensics } from "./forensics.js";
 import { proveWasmEquivalence } from "./oracle.js";
 import { decodeWasmModule } from "./wasm-decoder.js";
@@ -27,7 +29,7 @@ const TOOLS = [
   {
     name: "disassemble_and_lift_wasm",
     description:
-      "Decode a WebAssembly binary from scratch, disassemble bytecode, detect algorithmic fingerprints, and symbolically lift functions to bit-exact JavaScript/TypeScript.",
+      "Decode a WebAssembly 1.0 binary from scratch (i32/i64/f32/f64/linear memory), disassemble bytecode, detect algorithmic fingerprints, and symbolically lift functions to bit-exact JavaScript.",
     inputSchema: {
       type: "object",
       required: ["filePath"],
@@ -37,7 +39,7 @@ const TOOLS = [
   {
     name: "prove_equivalence",
     description:
-      "Run a 1,000-vector native V8 differential fuzzing oracle comparing an exported WASM binary function against a decompiled JavaScript candidate.",
+      "Run a 1,000-vector native V8 differential fuzzing oracle (with QuickCheck counterexample shrinking and linear-memory verification) comparing an exported WASM function against a JS candidate.",
     inputSchema: {
       type: "object",
       required: ["filePath", "exportName", "candidateCode"],
@@ -45,6 +47,33 @@ const TOOLS = [
         filePath: { type: "string" },
         exportName: { type: "string" },
         candidateCode: { type: "string" },
+        vectorCount: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "build_wasm_cfg",
+    description:
+      "Build a Basic-Block Control-Flow Graph (CFG) with McCabe cyclomatic complexity, loop/branch/memory counts, and Mermaid flowchart output for a WebAssembly function.",
+    inputSchema: {
+      type: "object",
+      required: ["filePath"],
+      properties: {
+        filePath: { type: "string" },
+        exportName: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "diff_wasm_binaries",
+    description:
+      "Perform BinDiff-style structural opcode similarity + native V8 semantic differential equivalence comparison between two WebAssembly binaries.",
+    inputSchema: {
+      type: "object",
+      required: ["leftPath", "rightPath"],
+      properties: {
+        leftPath: { type: "string" },
+        rightPath: { type: "string" },
         vectorCount: { type: "number" },
       },
     },
@@ -61,7 +90,7 @@ export async function handleBinoracleMcp(req: JsonRpcRequest): Promise<Record<st
       result: {
         protocolVersion: "2024-11-05",
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "binoracle", version: "0.1.0" },
+        serverInfo: { name: "binoracle", version: "0.2.0" },
       },
     };
   }
@@ -72,6 +101,18 @@ export async function handleBinoracleMcp(req: JsonRpcRequest): Promise<Record<st
     const toolName = String(params?.name ?? "");
     const args = (params?.arguments ?? {}) as Record<string, unknown>;
     try {
+      if (toolName === "diff_wasm_binaries") {
+        const leftBytes = new Uint8Array(readFileSync(resolve(String(args.leftPath ?? ""))));
+        const rightBytes = new Uint8Array(readFileSync(resolve(String(args.rightPath ?? ""))));
+        const vecs = typeof args.vectorCount === "number" ? args.vectorCount : 500;
+        const report = diffWasmBinaries(leftBytes, rightBytes, vecs);
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: { content: [{ type: "text", text: JSON.stringify(report, null, 2) }] },
+        };
+      }
+
       const filePath = resolve(String(args.filePath ?? ""));
       const bytes = new Uint8Array(readFileSync(filePath));
 
@@ -97,6 +138,21 @@ export async function handleBinoracleMcp(req: JsonRpcRequest): Promise<Record<st
         };
       }
 
+      if (toolName === "build_wasm_cfg") {
+        const mod = decodeWasmModule(bytes);
+        const exportName = typeof args.exportName === "string" ? args.exportName : undefined;
+        const fn = exportName ? mod.functions.find((f) => f.exportName === exportName) : mod.functions[0];
+        if (!fn) throw new Error("Target WASM function not found.");
+        const cfg = buildWasmCfg(fn);
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [{ type: "text", text: JSON.stringify({ cfg, mermaid: renderCfgMermaid(cfg) }, null, 2) }],
+          },
+        };
+      }
+
       if (toolName === "prove_equivalence") {
         const exportName = String(args.exportName ?? "");
         const mod = decodeWasmModule(bytes);
@@ -106,6 +162,7 @@ export async function handleBinoracleMcp(req: JsonRpcRequest): Promise<Record<st
           wasmBytes: bytes,
           exportName,
           paramCount: fn.signature.params.length,
+          paramTypes: fn.signature.params,
           candidateCode: String(args.candidateCode ?? ""),
           vectorCount: typeof args.vectorCount === "number" ? args.vectorCount : 1000,
         });

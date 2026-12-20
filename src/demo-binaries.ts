@@ -1,6 +1,8 @@
+import type { WasmValType } from "./types.js";
+
 /**
  * Minimal from-scratch WebAssembly 1.0 binary assembler used to synthesize genuine,
- * executable opaque `.wasm` challenge binaries (no external wasm compiler needed).
+ * executable opaque `.wasm` challenge binaries (supports i32, i64, f64 & linear memory).
  */
 
 function u32LEB(value: number): number[] {
@@ -30,6 +32,21 @@ function i32LEB(value: number): number[] {
   return out;
 }
 
+function i64LEB(value: bigint): number[] {
+  const out: number[] = [];
+  let v = BigInt.asIntN(64, value);
+  while (true) {
+    const byte = Number(v & 0x7fn);
+    v >>= 7n;
+    if ((v === 0n && (byte & 0x40) === 0) || (v === -1n && (byte & 0x40) !== 0)) {
+      out.push(byte);
+      break;
+    }
+    out.push(byte | 0x80);
+  }
+  return out;
+}
+
 function section(id: number, payload: number[]): number[] {
   return [id, ...u32LEB(payload.length), ...payload];
 }
@@ -39,23 +56,50 @@ function encodeString(s: string): number[] {
   return [...u32LEB(bytes.length), ...bytes];
 }
 
+function valTypeByte(t: WasmValType): number {
+  switch (t) {
+    case "i64": return 0x7e;
+    case "f32": return 0x7d;
+    case "f64": return 0x7c;
+    default: return 0x7f;
+  }
+}
+
 const I32 = 0x7f;
 
 export function assembleSingleExportWasm(options: {
   exportName: string;
-  paramCount: number;
+  paramCount?: number;
+  paramTypes?: WasmValType[];
+  resultType?: WasmValType;
   extraI32Locals?: number;
+  extraLocals?: WasmValType[];
+  memoryPages?: number;
   bodyOpcodes: number[];
 }): Uint8Array {
   const magicAndVersion = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
-  const params = Array(options.paramCount).fill(I32);
-  const typeSec = section(1, [0x01, 0x60, ...u32LEB(params.length), ...params, 0x01, I32]);
+  const pTypes = options.paramTypes ?? Array(options.paramCount ?? 0).fill("i32" as WasmValType);
+  const rByte = valTypeByte(options.resultType ?? "i32");
+  const typeSec = section(1, [0x01, 0x60, ...u32LEB(pTypes.length), ...pTypes.map(valTypeByte), 0x01, rByte]);
   const funcSec = section(3, [0x01, 0x00]);
-  const exportSec = section(7, [0x01, ...encodeString(options.exportName), 0x00, 0x00]);
+  const memSec =
+    options.memoryPages && options.memoryPages > 0
+      ? section(5, [0x01, 0x00, ...u32LEB(options.memoryPages)])
+      : [];
 
+  const exportEntries: number[][] = [[...encodeString(options.exportName), 0x00, 0x00]];
+  if (options.memoryPages && options.memoryPages > 0) {
+    exportEntries.push([...encodeString("memory"), 0x02, 0x00]);
+  }
+  const exportSec = section(7, [...u32LEB(exportEntries.length), ...exportEntries.flat()]);
+
+  const extraLocals: WasmValType[] = [
+    ...Array(options.extraI32Locals ?? 0).fill("i32" as WasmValType),
+    ...(options.extraLocals ?? []),
+  ];
   const localDecls =
-    options.extraI32Locals && options.extraI32Locals > 0
-      ? [0x01, ...u32LEB(options.extraI32Locals), I32]
+    extraLocals.length > 0
+      ? [...u32LEB(extraLocals.length), ...extraLocals.flatMap((t) => [0x01, valTypeByte(t)])]
       : [0x00];
 
   const funcBody = [...localDecls, ...options.bodyOpcodes, 0x0b];
@@ -65,6 +109,7 @@ export function assembleSingleExportWasm(options: {
     ...magicAndVersion,
     ...typeSec,
     ...funcSec,
+    ...memSec,
     ...exportSec,
     ...codeSec,
   ]);
@@ -76,99 +121,160 @@ export interface DemoChallenge {
   title: string;
   description: string;
   wasmBytes: Uint8Array;
-  /** Realistic buggy naive-LLM decompilation that FAILS on edge cases (demonstrates CEGIS catching & repairing it!) */
   naiveBuggyDecompilation: string;
-  /** Repaired clean semantic decompilation */
   repairedSemanticDecompilation: string;
 }
 
 export function getDemoChallenges(): DemoChallenge[] {
-  // 1. FNV-1a 32-bit hash mixing round: Math.imul(p0 ^ (p1 & 0xff), 16777619)
+  // 1. FNV-1a 32-bit hash mixing round
   const fnv1aBytes = assembleSingleExportWasm({
     exportName: "fnv1a_mix",
     paramCount: 2,
     bodyOpcodes: [
-      0x20, 0x00, // local.get 0
-      0x20, 0x01, // local.get 1
-      0x41, ...i32LEB(0xff), // i32.const 255
-      0x71, // i32.and
-      0x73, // i32.xor
-      0x41, ...i32LEB(16777619), // i32.const 0x01000193
-      0x6c, // i32.mul
+      0x20, 0x00,
+      0x20, 0x01,
+      0x41, ...i32LEB(0xff),
+      0x71,
+      0x73,
+      0x41, ...i32LEB(16777619),
+      0x6c,
     ],
   });
 
-  // 2. ARX Cipher Round: (rotl32(p0 ^ p1, 7) + Math.imul(p1, 3)) | 0
+  // 2. ARX Cipher Round
   const arxBytes = assembleSingleExportWasm({
     exportName: "arx_cipher_round",
     paramCount: 2,
     bodyOpcodes: [
-      0x20, 0x00, // local.get 0
-      0x20, 0x01, // local.get 1
-      0x73, // i32.xor
-      0x41, ...i32LEB(7), // i32.const 7
-      0x77, // i32.rotl
-      0x20, 0x01, // local.get 1
-      0x41, ...i32LEB(3), // i32.const 3
-      0x6c, // i32.mul
-      0x6a, // i32.add
+      0x20, 0x00,
+      0x20, 0x01,
+      0x73,
+      0x41, ...i32LEB(7),
+      0x77,
+      0x20, 0x01,
+      0x41, ...i32LEB(3),
+      0x6c,
+      0x6a,
     ],
   });
 
-  // 3. Iterative Unsigned Euclidean GCD Loop (block + loop + br_if + i32.rem_u)
-  // locals: p0=a, p1=b, l2=tmp
+  // 3. Iterative Unsigned Euclidean GCD Loop
   const gcdBytes = assembleSingleExportWasm({
     exportName: "gcd_iter",
     paramCount: 2,
     extraI32Locals: 1,
     bodyOpcodes: [
-      0x02, 0x40, // block void
-      0x03, 0x40, // loop void
-      0x20, 0x01, // local.get b
-      0x45, // i32.eqz
-      0x0d, 0x01, // br_if 1 (break block when b == 0)
-      0x20, 0x00, // local.get a
-      0x20, 0x01, // local.get b
-      0x70, // i32.rem_u
-      0x21, 0x02, // local.set tmp
-      0x20, 0x01, // local.get b
-      0x21, 0x00, // local.set a
-      0x20, 0x02, // local.get tmp
-      0x21, 0x01, // local.set b
-      0x0c, 0x00, // br 0 (continue loop)
-      0x0b, // end loop
-      0x0b, // end block
-      0x20, 0x00, // local.get a
+      0x02, 0x40,
+      0x03, 0x40,
+      0x20, 0x01,
+      0x45,
+      0x0d, 0x01,
+      0x20, 0x00,
+      0x20, 0x01,
+      0x70,
+      0x21, 0x02,
+      0x20, 0x01,
+      0x21, 0x00,
+      0x20, 0x02,
+      0x21, 0x01,
+      0x0c, 0x00,
+      0x0b,
+      0x0b,
+      0x20, 0x00,
     ],
   });
 
-  // 4. Branching Financial Fee Calculator with Clamping (if/else)
-  // if (p0 <= 0) return 0; else fee = (p0 * p1) / 10000 (signed); if (fee > 5000) 5000 else fee
+  // 4. Branching Financial Fee Calculator with Clamping
   const feeBytes = assembleSingleExportWasm({
     exportName: "fee_clamp_bps",
     paramCount: 2,
     extraI32Locals: 1,
     bodyOpcodes: [
-      0x20, 0x00, // local.get amount
+      0x20, 0x00,
       0x41, ...i32LEB(0),
-      0x4c, // i32.le_s (amount <= 0)
-      0x04, I32, // if (result i32)
+      0x4c,
+      0x04, I32,
       0x41, ...i32LEB(0),
-      0x05, // else
-      0x20, 0x00, // amount
-      0x20, 0x01, // bps
-      0x6c, // i32.mul
+      0x05,
+      0x20, 0x00,
+      0x20, 0x01,
+      0x6c,
       0x41, ...i32LEB(10000),
-      0x6d, // i32.div_s
-      0x22, 0x02, // local.tee fee
+      0x6d,
+      0x22, 0x02,
       0x41, ...i32LEB(5000),
-      0x4a, // i32.gt_s (fee > 5000)
+      0x4a,
       0x04, I32,
       0x41, ...i32LEB(5000),
       0x05,
       0x20, 0x02,
       0x0b,
       0x0b,
+    ],
+  });
+
+  // 5. 64-bit SplitMix64 PRNG Finalizer (i64 -> i64)
+  // z = state + 0x9e3779b97f4a7c15n; z = (z ^ (z >>> 30n)) * 0xbf58476d1ce4e5b9n; return z ^ (z >>> 31n);
+  const splitmix64Bytes = assembleSingleExportWasm({
+    exportName: "splitmix64_next",
+    paramTypes: ["i64"],
+    resultType: "i64",
+    extraLocals: ["i64"],
+    bodyOpcodes: [
+      0x20, 0x00, // local.get state
+      0x42, ...i64LEB(BigInt.asIntN(64, 0x9e3779b97f4a7c15n)),
+      0x7c, // i64.add
+      0x22, 0x01, // local.tee z
+      0x20, 0x01,
+      0x42, ...i64LEB(30n),
+      0x88, // i64.shr_u
+      0x85, // i64.xor
+      0x42, ...i64LEB(BigInt.asIntN(64, 0xbf58476d1ce4e5b9n)),
+      0x7e, // i64.mul
+      0x22, 0x01, // local.tee z
+      0x20, 0x01,
+      0x42, ...i64LEB(31n),
+      0x88, // i64.shr_u
+      0x85, // i64.xor
+    ],
+  });
+
+  // 6. Linear-Memory Rolling-Key XOR Stream Cipher (ptr, len, key) -> checksum
+  // Clamps ptr to [0..255], len to [0..64] via mask so every fuzzer input stays safely in linear memory!
+  // locals: p0=ptr, p1=len, p2=key, l3=i, l4=acc, l5=curByte
+  const xorStreamBytes = assembleSingleExportWasm({
+    exportName: "xor_stream_crypt",
+    paramTypes: ["i32", "i32", "i32"],
+    resultType: "i32",
+    extraI32Locals: 3,
+    memoryPages: 1,
+    bodyOpcodes: [
+      // p0 = p0 & 255; p1 = p1 & 63;
+      0x20, 0x00, 0x41, ...i32LEB(255), 0x71, 0x21, 0x00,
+      0x20, 0x01, 0x41, ...i32LEB(63), 0x71, 0x21, 0x01,
+      0x02, 0x40, // block
+      0x03, 0x40, // loop
+      // if (i >= len) break
+      0x20, 0x03, 0x20, 0x01, 0x4e, 0x0d, 0x01, // i >= len -> br_if 1
+      // curByte = mem[ptr + i] ^ ((key + i * 31) & 0xff)
+      0x20, 0x00, 0x20, 0x03, 0x6a, // ptr + i
+      0x2d, 0x00, 0x00, // i32.load8_u align=0 offset=0
+      0x20, 0x02, 0x20, 0x03, 0x41, ...i32LEB(31), 0x6c, 0x6a, // key + i * 31
+      0x41, ...i32LEB(255), 0x71, // & 0xff
+      0x73, // xor
+      0x21, 0x05, // local.set curByte
+      // mem[ptr + i] = curByte
+      0x20, 0x00, 0x20, 0x03, 0x6a,
+      0x20, 0x05,
+      0x3a, 0x00, 0x00, // i32.store8
+      // acc = (acc + curByte) | 0
+      0x20, 0x04, 0x20, 0x05, 0x6a, 0x21, 0x04,
+      // i = i + 1
+      0x20, 0x03, 0x41, ...i32LEB(1), 0x6a, 0x21, 0x03,
+      0x0c, 0x00, // br 0
+      0x0b, // end loop
+      0x0b, // end block
+      0x20, 0x04, // return acc
     ],
   });
 
@@ -212,6 +318,26 @@ export function getDemoChallenges(): DemoChallenge[] {
       wasmBytes: feeBytes,
       naiveBuggyDecompilation: `function fee_clamp_bps(amount, bps) {\n  if (amount <= 0) return 0;\n  // BUG: forgets Math.imul & Math.trunc!\n  const fee = Math.floor((amount * bps) / 10000);\n  return fee > 5000 ? 5000 : fee;\n}`,
       repairedSemanticDecompilation: `function fee_clamp_bps(amount, bps) {\n  const amt = amount | 0;\n  if (amt <= 0) return 0;\n  const fee = Math.trunc(Math.imul(amt, bps | 0) / 10000) | 0;\n  return fee > 5000 ? 5000 : fee;\n}`,
+    },
+    {
+      id: "splitmix64",
+      exportName: "splitmix64_next",
+      title: "SplitMix64 64-bit PRNG Finalizer (i64 BigInt + Unsigned Shift Trap)",
+      description:
+        "Compiled 64-bit WASM i64 function. Naive BigInt decompilers use signed `>>` instead of `BigInt.asUintN(64, z) >> 30n` and break on negative 64-bit states.",
+      wasmBytes: splitmix64Bytes,
+      naiveBuggyDecompilation: `function splitmix64_next(state) {\n  // BUG: uses signed BigInt >> instead of unsigned 64-bit logical shift!\n  let z = BigInt.asIntN(64, BigInt(state) + 0x9e3779b97f4a7c15n);\n  z = BigInt.asIntN(64, (z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n);\n  return BigInt.asIntN(64, z ^ (z >> 31n));\n}`,
+      repairedSemanticDecompilation: `function splitmix64_next(state) {\n  let z = BigInt.asIntN(64, BigInt(state) + 0x9e3779b97f4a7c15n);\n  z = BigInt.asIntN(64, (z ^ (BigInt.asUintN(64, z) >> 30n)) * 0xbf58476d1ce4e5b9n);\n  return BigInt.asIntN(64, z ^ (BigInt.asUintN(64, z) >> 31n));\n}`,
+    },
+    {
+      id: "xor-stream",
+      exportName: "xor_stream_crypt",
+      title: "Linear-Memory XOR Stream Cipher (In-Place Buffer Mutation + Checksum)",
+      description:
+        "Compiled WASM binary mutating linear memory in-place (`i32.load8_u` / `i32.store8`). The V8 Oracle verifies BOTH post-execution linear memory bytes and return checksum.",
+      wasmBytes: xorStreamBytes,
+      naiveBuggyDecompilation: `function xor_stream_crypt(ptr, len, key, mem) {\n  ptr &= 255; len &= 63;\n  let acc = 0;\n  for (let i = 0; i < len; i++) {\n    // BUG: forgets rolling key step (i * 31) and corrupts linear memory!\n    const b = (mem[ptr + i] ^ (key & 0xff)) & 0xff;\n    mem[ptr + i] = b;\n    acc = (acc + b) | 0;\n  }\n  return acc;\n}`,
+      repairedSemanticDecompilation: `function xor_stream_crypt(ptr, len, key, mem) {\n  ptr &= 255; len &= 63;\n  let acc = 0;\n  for (let i = 0; i < len; i++) {\n    const k = (key + Math.imul(i, 31)) & 0xff;\n    const b = (mem[ptr + i] ^ k) & 0xff;\n    mem[ptr + i] = b;\n    acc = (acc + b) | 0;\n  }\n  return acc;\n}`,
     },
   ];
 }

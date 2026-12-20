@@ -6,7 +6,9 @@ export {
 } from "./forensics.js";
 export { decodeWasmModule, formatDisassembly } from "./wasm-decoder.js";
 export { liftWasmFunction, fingerprintWasmFunction } from "./wasm-lifter.js";
-export { proveWasmEquivalence } from "./oracle.js";
+export { proveWasmEquivalence, shrinkCounterexample } from "./oracle.js";
+export { buildWasmCfg, renderCfgSvg, renderCfgMermaid, renderCfgDot } from "./cfg.js";
+export { diffWasmBinaries } from "./binary-diff.js";
 export { LlmCegisDriver, runCegisLoop, type CegisDriver } from "./cegis.js";
 export { assembleSingleExportWasm, getDemoChallenges, type DemoChallenge } from "./demo-binaries.js";
 export { createWorkbenchServer } from "./workbench-ui.js";

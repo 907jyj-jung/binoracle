@@ -51,6 +51,8 @@ export interface WasmModuleInfo {
   exports: Array<{ name: string; kind: "func" | "table" | "memory" | "global"; index: number }>;
   functions: WasmFunctionBody[];
   sections: BinarySectionInfo[];
+  hasMemory: boolean;
+  memoryExportName?: string;
 }
 
 export interface AlgorithmicFingerprint {
@@ -62,17 +64,27 @@ export interface AlgorithmicFingerprint {
 export interface LiftedFunction {
   exportName: string;
   params: string[];
+  paramTypes: WasmValType[];
   returnType: string;
+  usesMemory: boolean;
   sourceCode: string;
   disassembly: string;
   fingerprints: AlgorithmicFingerprint[];
 }
 
+export interface MemoryDivergence {
+  offset: number;
+  expectedByte: number;
+  actualByte: number;
+}
+
 export interface EquivalenceCounterexample {
-  inputs: number[];
-  expectedWasm: number;
+  inputs: Array<number | string>;
+  expectedWasm: number | string;
   actualCandidate: number | string;
   diagnosticHint: string;
+  shrunkFrom?: Array<number | string>;
+  memoryDivergence?: MemoryDivergence;
 }
 
 export interface EquivalenceProof {
@@ -81,7 +93,58 @@ export interface EquivalenceProof {
   passedVectors: number;
   equivalent: boolean;
   durationMs: number;
+  usesMemory?: boolean;
   counterexamples: EquivalenceCounterexample[];
+}
+
+export interface CfgBasicBlock {
+  id: string;
+  label: string;
+  kind: "entry" | "body" | "loop_header" | "branch" | "exit";
+  startOffset: number;
+  endOffset: number;
+  instructions: string[];
+}
+
+export interface CfgEdge {
+  from: string;
+  to: string;
+  kind: "fallthrough" | "branch_true" | "branch_false" | "loop_back" | "exit";
+  label?: string;
+}
+
+export interface ControlFlowGraph {
+  functionName: string;
+  blocks: CfgBasicBlock[];
+  edges: CfgEdge[];
+  cyclomaticComplexity: number;
+  loopCount: number;
+  branchCount: number;
+  memoryOpCount: number;
+  maxNestingDepth: number;
+}
+
+export interface FunctionDiffEntry {
+  name: string;
+  status: "identical" | "modified_equivalent" | "modified_divergent" | "added" | "removed";
+  opcodeSimilarity: number;
+  instructionDelta: number;
+  semanticEquivalent?: boolean;
+  vectorsTested?: number;
+  firstDivergence?: EquivalenceCounterexample;
+}
+
+export interface BinaryDiffReport {
+  leftFormat: BinaryFormat;
+  rightFormat: BinaryFormat;
+  leftSize: number;
+  rightSize: number;
+  sizeDelta: number;
+  leftEntropy: number;
+  rightEntropy: number;
+  entropyDelta: number;
+  overallSimilarity: number;
+  functions: FunctionDiffEntry[];
 }
 
 export type CegisProvider = "grok" | "claude" | "openai" | "gemini";

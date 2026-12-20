@@ -1,6 +1,6 @@
 {
   "name": "binoracle",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover: from-scratch WebAssembly 1.0 decoder/symbolic lifter, PE/ELF Shannon entropy forensics, 1,000-vector V8 equivalence oracle, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini.",
   "type": "module",
   "license": "MIT",

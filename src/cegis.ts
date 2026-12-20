@@ -74,12 +74,26 @@ export class LlmCegisDriver implements CegisDriver {
       throw new Error(`Missing API key for CEGIS provider "${this.provider}".`);
     }
 
+    const extraSemantics = [
+      input.lifted.paramTypes.includes("i64") || input.lifted.returnType === "i64"
+        ? "IMPORTANT (i64): Use BigInt with `BigInt.asIntN(64, ...)` for signed wraparound and `BigInt.asUintN(64, x) >> shift` for `i64.shr_u`."
+        : "",
+      input.lifted.usesMemory
+        ? "IMPORTANT (Linear Memory): Accept `mem` (`Uint8Array`) as the final parameter and mutate it in-place identically to WASM linear memory."
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
     const system = [
       "You are a binary reverse-engineering synthesizer inside a CEGIS (Counterexample-Guided Inductive Synthesis) verification loop.",
       `Emit ONLY clean, idiomatic, bit-exact JavaScript defining \`function ${input.lifted.exportName}(...)\` with meaningful variable names.`,
-      "CRITICAL: preserve exact 32-bit WebAssembly i32 semantics (Math.imul, | 0, >>> 0, Math.trunc) — your code will be fuzz-tested against the original WASM binary on 1,000 vectors.",
+      "CRITICAL: preserve exact WebAssembly semantics (i32: Math.imul, | 0, >>> 0, Math.trunc; i64: BigInt.asIntN/asUintN) — your code will be fuzz-tested against the original WASM binary on 1,000 vectors.",
+      extraSemantics,
       "Output ONLY the JavaScript code with no surrounding prose.",
-    ].join("\n");
+    ]
+      .filter(Boolean)
+      .join("\n");
 
     const ceBlock =
       input.counterexamples && input.counterexamples.length > 0
@@ -206,6 +220,7 @@ export async function runCegisLoop(options: {
       wasmBytes: options.wasmBytes,
       exportName: options.lifted.exportName,
       paramCount: options.lifted.params.length,
+      paramTypes: options.lifted.paramTypes,
       candidateCode: code,
       vectorCount: options.vectorCount ?? 1000,
     });

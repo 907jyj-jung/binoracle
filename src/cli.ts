@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { diffWasmBinaries } from "./binary-diff.js";
 import { LlmCegisDriver, runCegisLoop, type CegisDriver } from "./cegis.js";
+import { buildWasmCfg, renderCfgDot, renderCfgMermaid, renderCfgSvg } from "./cfg.js";
 import { getDemoChallenges } from "./demo-binaries.js";
 import { analyzeBinaryForensics } from "./forensics.js";
 import { startBinoracleMcp } from "./mcp-server.js";
@@ -12,19 +14,23 @@ import { liftWasmFunction } from "./wasm-lifter.js";
 import { createWorkbenchServer } from "./workbench-ui.js";
 
 const HELP = `
-binoracle v0.1.0 — Binary Reverse Engineering & CEGIS Differential Equivalence Prover
-Zero-dependency WASM 1.0 decoder/lifter, PE/ELF Shannon entropy forensics,
-1,000-vector native V8 equivalence oracle, and CEGIS loop for Grok, Claude, GPT & Gemini.
+binoracle v0.2.0 — Binary Reverse Engineering & CEGIS Differential Equivalence Prover
+Zero-dependency WASM 1.0 decoder/lifter (i32, i64 BigInt, f32/f64, Linear Memory),
+CFG analyzer, PE/ELF Shannon entropy forensics, BinDiff semantic differ,
+1,000-vector native V8 equivalence oracle with counterexample shrinking, and 4-LLM CEGIS loop.
 
 USAGE
-  binoracle demo                                           Run 4 opaque WASM binary challenges + CEGIS repair proof
-  binoracle ui [--port 4848]                               Launch interactive Reverse Engineering Workbench
-  binoracle inspect <file.wasm|exe|dll|elf> [--format json] Run PE/ELF/WASM forensics & section entropy analysis
+  binoracle demo                                           Run 6 opaque WASM binary challenges (i32/i64/Mem) + CEGIS proof
+  binoracle ui [--port 4848]                               Launch interactive Reverse Engineering Workbench (+ drag-and-drop .wasm)
+  binoracle inspect <file.wasm|exe|dll|elf>                Run PE/ELF/WASM forensics & section entropy analysis
   binoracle lift <file.wasm> [--fn <export>]               Disassemble & symbolically lift WASM to bit-exact JS
-  binoracle prove <file.wasm> --fn <name> --candidate <f>  Run 1,000-vector V8 equivalence proof
+  binoracle cfg <file.wasm> [--fn <name>] [--format json|mermaid|dot|svg]
+                                                           Extract Basic-Block Control-Flow Graph & Cyclomatic Complexity
+  binoracle diff <left.wasm> <right.wasm> [--vectors 500]  Structural opcode + V8 semantic differential binary diff
+  binoracle prove <file.wasm> --fn <name> --candidate <f>  Run 1,000-vector V8 equivalence proof with counterexample shrinking
   binoracle cegis <file.wasm> --fn <name> --provider grok|claude|openai|gemini
                                                            Counterexample-guided semantic AI decompilation
-  binoracle mcp                                            Start stdio MCP server for grok-build / Claude / Codex / Gemini
+  binoracle mcp                                            Start stdio MCP server (5 tools) for grok-build / Claude / Codex / Gemini
 `;
 
 function getFlag(args: string[], name: string): string | undefined {
@@ -35,17 +41,19 @@ function getFlag(args: string[], name: string): string | undefined {
 
 async function runDemo(): Promise<void> {
   const challenges = getDemoChallenges();
-  console.log("\n  BINORACLE v0.1.0 — Binary Reverse Engineering & CEGIS Equivalence Proof Demo");
-  console.log("  " + "─".repeat(76));
+  console.log("\n  BINORACLE v0.2.0 — Binary Reverse Engineering & CEGIS Equivalence Proof Demo");
+  console.log("  " + "─".repeat(78));
 
   for (const ch of challenges) {
     const mod = decodeWasmModule(ch.wasmBytes);
     const fn = mod.functions[0]!;
     const lifted = liftWasmFunction(fn);
+    const cfg = buildWasmCfg(fn);
     const liftedProof = proveWasmEquivalence({
       wasmBytes: ch.wasmBytes,
       exportName: ch.exportName,
       paramCount: lifted.params.length,
+      paramTypes: lifted.paramTypes,
       candidateCode: lifted.sourceCode,
       vectorCount: 1000,
     });
@@ -68,15 +76,21 @@ async function runDemo(): Promise<void> {
 
     const iter1 = cegis.iterations[0]!;
     const firstCe = iter1.proof.counterexamples[0];
-    console.log(`\n  [${ch.exportName}] ${ch.title} (${ch.wasmBytes.length} bytes WASM)`);
+    const shrunkNote = firstCe?.shrunkFrom ? ` [shrunk from (${firstCe.shrunkFrom.join(", ")})]` : "";
+    const memNote = firstCe?.memoryDivergence
+      ? ` [mem@0x${firstCe.memoryDivergence.offset.toString(16)}]`
+      : "";
+    console.log(
+      `\n  [${ch.exportName}] ${ch.title} (${ch.wasmBytes.length}B · CFG ${cfg.blocks.length} BBs, CC=${cfg.cyclomaticComplexity})`,
+    );
     console.log(
       `    Fingerprints:   ${lifted.fingerprints.map((f) => f.algorithm).join(", ") || "none"}`,
     );
     console.log(
-      `    Symbolic Lift:  ${liftedProof.equivalent ? "PROVEN" : "FAIL"} (${liftedProof.passedVectors}/${liftedProof.vectorsTested} vectors, ${liftedProof.durationMs}ms)`,
+      `    Symbolic Lift:  ${liftedProof.equivalent ? "PROVEN" : "FAIL"} (${liftedProof.passedVectors}/${liftedProof.vectorsTested} vectors${liftedProof.usesMemory ? " + linear mem" : ""}, ${liftedProof.durationMs}ms)`,
     );
     console.log(
-      `    CEGIS Iter #1:  CAUGHT BUGGY DECOMPILATION (${iter1.proof.passedVectors}/${iter1.proof.vectorsTested}) -> Counterexample: (${firstCe?.inputs.join(", ")}) WASM=${firstCe?.expectedWasm} != JS=${firstCe?.actualCandidate}`,
+      `    CEGIS Iter #1:  CAUGHT BUGGY DECOMPILATION (${iter1.proof.passedVectors}/${iter1.proof.vectorsTested}) -> (${firstCe?.inputs.join(", ")})${shrunkNote}${memNote} WASM=${firstCe?.expectedWasm} != JS=${firstCe?.actualCandidate}`,
     );
     console.log(
       `    CEGIS Iter #2:  ${cegis.converged ? "REPAIRED & PROVEN BIT-EXACT" : "FAILED"} (${cegis.finalProof.passedVectors}/${cegis.finalProof.vectorsTested} vectors)`,
@@ -108,8 +122,23 @@ async function main(): Promise<void> {
     const port = Number(getFlag(args, "--port") ?? "4848");
     const server = createWorkbenchServer();
     server.listen(port, "127.0.0.1", () => {
-      console.log(`BinOracle Reverse Engineering Workbench running at http://127.0.0.1:${port}`);
+      console.log(`BinOracle v0.2 Reverse Engineering Workbench running at http://127.0.0.1:${port}`);
     });
+    return;
+  }
+
+  if (cmd === "diff") {
+    const leftArg = args[1];
+    const rightArg = args[2];
+    if (!leftArg || !rightArg) {
+      console.error("Usage: binoracle diff <left.wasm> <right.wasm> [--vectors 500]");
+      process.exit(2);
+    }
+    const leftBytes = new Uint8Array(readFileSync(resolve(leftArg)));
+    const rightBytes = new Uint8Array(readFileSync(resolve(rightArg)));
+    const vectors = Number(getFlag(args, "--vectors") ?? "500");
+    const report = diffWasmBinaries(leftBytes, rightBytes, vectors);
+    console.log(JSON.stringify(report, null, 2));
     return;
   }
 
@@ -142,6 +171,20 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (cmd === "cfg") {
+    const mod = decodeWasmModule(bytes);
+    const fnName = getFlag(args, "--fn");
+    const format = (getFlag(args, "--format") ?? "json").toLowerCase();
+    const fn = fnName ? mod.functions.find((f) => f.exportName === fnName) : mod.functions[0];
+    if (!fn) throw new Error("Target WASM function not found.");
+    const cfg = buildWasmCfg(fn);
+    if (format === "mermaid") console.log(renderCfgMermaid(cfg));
+    else if (format === "dot") console.log(renderCfgDot(cfg));
+    else if (format === "svg") console.log(renderCfgSvg(cfg));
+    else console.log(JSON.stringify(cfg, null, 2));
+    return;
+  }
+
   if (cmd === "prove") {
     const fnName = getFlag(args, "--fn") ?? "";
     const candPath = getFlag(args, "--candidate") ?? "";
@@ -156,6 +199,7 @@ async function main(): Promise<void> {
       wasmBytes: bytes,
       exportName: fnName,
       paramCount: fn.signature.params.length,
+      paramTypes: fn.signature.params,
       candidateCode: readFileSync(resolve(candPath), "utf8"),
       vectorCount: Number(getFlag(args, "--vectors") ?? "1000"),
     });
