@@ -3,52 +3,80 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>binoracle — Open-Source TypeScript Project</title>
-  <meta name="description" content="Zero-dependency binary reverse engineering engine &amp; CEGIS differential equivalence prover: from-scratch WebAssembly 1.0 decoder/symbolic lifter, PE/ELF Shannon entropy forensics, 1,000-vector V8 equivalence oracle, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini." />
-  <meta property="og:title" content="binoracle" />
-  <meta property="og:description" content="Zero-dependency binary reverse engineering engine &amp; CEGIS differential equivalence prover: from-scratch WebAssembly 1.0 decoder/symbolic lifter, PE/ELF Shannon entropy forensics, 1,000-vector V8 equivalence oracle, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini." />
-  <meta property="og:type" content="website" />
-  <link rel="canonical" href="https://github.com/owner/binoracle" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"binoracle","description":"Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover: from-scratch WebAssembly 1.0 decoder/symbolic lifter, PE/ELF Shannon entropy forensics, 1,000-vector V8 equivalence oracle, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini.","codeRepository":"https://github.com/owner/binoracle","programmingLanguage":"TypeScript","runtimePlatform":"Node.js","license":"https://opensource.org/licenses/MIT","version":"0.1.0","keywords":"reverse-engineering, webassembly, wasm, decompiler, cegis, differential-fuzzing, equivalence-checking, binary-analysis, elf, pe, mcp, grok, claude, gemini, openai","author":{"@type":"Person","name":"907jyj-jung","url":"https://github.com/907jyj-jung"}}</script>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is binoracle?","acceptedAnswer":{"@type":"Answer","text":"binoracle is an open-source TypeScript project: Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover: from-scratch WebAssembly 1.0 decoder/symbolic lifter, PE/ELF Shannon entropy forensics, 1,000-vector V8 equivalence oracle, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini."}},{"@type":"Question","name":"How do I install and run binoracle?","acceptedAnswer":{"@type":"Answer","text":"Clone https://github.com/owner/binoracle, run npm ci && npm run build, and execute the CLI via node dist/cli.js --help."}}]}</script>
+  <title>binoracle (v0.1.0) — Documentation &amp; Architecture</title>
+  <meta name="description" content="Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover." />
+  <link rel="canonical" href="https://907jyj-jung.github.io/binoracle/" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"binoracle","description":"Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover: from-scratch WebAssembly 1.0 decoder/symbolic lifter, PE/ELF Shannon entropy forensics, 1,000-vector V8 equivalence oracle, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini.","codeRepository":"https://github.com/907jyj-jung/binoracle","programmingLanguage":"TypeScript","runtimePlatform":"Node.js","license":"https://opensource.org/licenses/MIT","version":"0.1.0","keywords":"reverse-engineering, webassembly, wasm, decompiler, cegis, differential-fuzzing, equivalence-checking, binary-analysis, elf, pe, mcp, grok, claude, gemini, openai","author":{"@type":"Person","name":"907jyj-jung","url":"https://github.com/907jyj-jung"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is binoracle?","acceptedAnswer":{"@type":"Answer","text":"binoracle is an open-source TypeScript project: Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover: from-scratch WebAssembly 1.0 decoder/symbolic lifter, PE/ELF Shannon entropy forensics, 1,000-vector V8 equivalence oracle, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini."}},{"@type":"Question","name":"How do I install and run binoracle?","acceptedAnswer":{"@type":"Answer","text":"Clone https://github.com/907jyj-jung/binoracle, run npm ci && npm run build, and execute the CLI via node dist/cli.js --help."}}]}</script>
   <style>
-    body { margin: 0; padding: 40px 20px; background: #090d16; color: #e5edf8; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; line-height: 1.6; }
-    .wrap { max-width: 860px; margin: 0 auto; }
-    h1 { margin: 0 0 8px; font-size: 32px; color: #fff; }
-    .lead { font-size: 17px; color: #cbd5e1; margin-bottom: 22px; }
-    .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 26px; }
-    .tag { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(56,189,248,0.14); border: 1px solid rgba(56,189,248,0.35); color: #7dd3fc; font-family: ui-monospace, monospace; }
-    .card { background: #101829; border: 1px solid #1e293b; border-radius: 14px; padding: 20px 22px; margin-bottom: 18px; }
-    pre { margin: 0; padding: 14px; border-radius: 10px; background: #05080f; overflow-x: auto; font-size: 13px; }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
-    a { color: #38bdf8; text-decoration: none; }
-    .muted { color: #94a3b8; font-size: 12px; }
-    ul { padding-left: 20px; }
-    li { margin-bottom: 6px; }
+    :root { --bg:#09090b; --surface:#111114; --border:#27272a; --text:#fafafa; --muted:#a1a1aa; --dim:#71717a; --accent:#38bdf8; --ok:#34d399; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.65; background-image:radial-gradient(circle at 20% 0%,rgba(56,189,248,0.08),transparent 42%); }
+    .wrap { max-width:940px; margin:0 auto; padding:42px 24px 84px; }
+    .nav { display:flex; justify-content:space-between; align-items:center; padding-bottom:24px; border-bottom:1px solid var(--border); margin-bottom:40px; font-family:var(--mono); font-size:0.86rem; gap:12px; flex-wrap:wrap; }
+    .nav a { color:var(--muted); text-decoration:none; }
+    .nav a:hover { color:var(--text); }
+    .hero-top { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+    h1 { margin:0; font-size:2.35rem; font-family:var(--mono); letter-spacing:-0.03em; }
+    .ver { font-family:var(--mono); font-size:0.78rem; padding:4px 10px; border-radius:999px; background:rgba(52,211,153,0.1); border:1px solid rgba(52,211,153,0.35); color:var(--ok); }
+    .lead { font-size:1.08rem; color:var(--muted); max-width:740px; margin:0 0 22px; }
+    .tags { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:26px; }
+    .tag { font-size:12px; padding:4px 10px; border-radius:999px; background:#141418; border:1px solid var(--border); color:#93c5fd; font-family:var(--mono); }
+    .cta-row { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:32px; }
+    .btn { font-family:var(--mono); font-size:0.84rem; padding:9px 15px; border-radius:8px; text-decoration:none; border:1px solid var(--border); color:var(--text); background:var(--surface); }
+    .btn.primary { background:#0ea5e9; border-color:#38bdf8; color:#04111d; font-weight:600; }
+    .btn:hover { border-color:#52525b; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:22px; margin-bottom:20px; }
+    .card h2 { margin:0 0 14px; font-size:1.02rem; font-family:var(--mono); color:var(--accent); }
+    .diagram { width:100%; height:auto; border-radius:10px; border:1px solid #1f2937; display:block; }
+    pre { margin:0; padding:14px 16px; border-radius:8px; background:#090d16; border:1px solid #1f2937; overflow-x:auto; font-size:13px; color:#e4e4e7; }
+    code { font-family:var(--mono); font-size:12.5px; }
+    ul { padding-left:20px; margin:0; }
+    li { margin-bottom:8px; color:#d4d4d8; word-break:break-word; }
+    .muted { color:var(--dim); font-size:12px; }
+    footer { margin-top:44px; padding-top:20px; border-top:1px solid var(--border); font-family:var(--mono); font-size:0.8rem; color:var(--dim); display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+    footer a { color:var(--muted); text-decoration:none; }
   </style>
 </head>
 <body>
-  <main class="wrap">
-    <h1>binoracle</h1>
-    <p class="lead">Zero-dependency binary reverse engineering engine &amp; CEGIS differential equivalence prover: from-scratch WebAssembly 1.0 decoder/symbolic lifter, PE/ELF Shannon entropy forensics, 1,000-vector V8 equivalence oracle, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini.</p>
+  <div class="wrap">
+    <nav class="nav">
+      <a href="https://907jyj-jung.github.io/">← 907jyj-jung / lab</a>
+      <div>
+        <a href="https://github.com/907jyj-jung/binoracle">GitHub</a> ·
+        <a href="https://github.com/907jyj-jung/binoracle/releases">Releases</a> ·
+        <a href="https://github.com/907jyj-jung/binoracle/blob/main/llms.txt">llms.txt</a> ·
+        <a href="https://github.com/907jyj-jung/binoracle/blob/main/AGENTS.md">AGENTS.md</a>
+      </div>
+    </nav>
+
+    <div class="hero-top">
+      <h1>binoracle</h1>
+      <span class="ver">v0.1.0</span>
+      <span class="ver" style="color:#7dd3fc;border-color:rgba(56,189,248,0.35);background:rgba(56,189,248,0.1);">0 runtime deps</span>
+    </div>
+    <p class="lead">Zero-dependency binary reverse engineering engine & CEGIS differential equivalence prover.</p>
     <div class="tags"><span class="tag">reverse-engineering</span><span class="tag">webassembly</span><span class="tag">wasm</span><span class="tag">decompiler</span><span class="tag">cegis</span><span class="tag">differential-fuzzing</span><span class="tag">equivalence-checking</span><span class="tag">binary-analysis</span><span class="tag">elf</span><span class="tag">pe</span></div>
 
+    <div class="cta-row">
+      <a class="btn primary" href="https://github.com/907jyj-jung/binoracle">View Source on GitHub ↗</a>
+      <a class="btn" href="https://github.com/907jyj-jung/binoracle/releases/tag/v0.1.0">Release v0.1.0</a>
+      <a class="btn" href="https://github.com/907jyj-jung/binoracle/blob/main/llms-full.txt">Agent Ingestion (llms-full.txt)</a>
+    </div>
+
+    <section class="card"><h2>// Interactive Reverse Engineering Workbench</h2><img class="diagram" src="./workbench-preview.png" alt="BinOracle Reverse Engineering Workbench screenshot" /></section>
+
     <section class="card">
-      <h2>Quick Start</h2>
-      <pre><code>git clone https://github.com/owner/binoracle.git
-cd binoracle
-npm ci &amp;&amp; npm run build &amp;&amp; npm test</code></pre>
-      <p style="margin-bottom:0;">
-        <a href="https://github.com/owner/binoracle">GitHub Repository</a> ·
-        <a href="https://github.com/owner/binoracle/blob/main/llms.txt">llms.txt</a> ·
-        <a href="https://github.com/owner/binoracle/blob/main/llms-full.txt">llms-full.txt</a> ·
-        <a href="https://github.com/owner/binoracle/blob/main/AGENTS.md">AGENTS.md</a>
-      </p>
+      <h2>// Architecture</h2>
+      <img class="diagram" src="./architecture.svg" alt="binoracle architecture diagram" />
     </section>
 
     <section class="card">
-      <h2>Verified Public API (AST-Extracted)</h2>
-      <ul>
+      <h2>// Quick Start</h2>
+      <pre><code>git clone https://github.com/907jyj-jung/binoracle.git &amp;&amp; cd binoracle &amp;&amp; npm ci &amp;&amp; npm run build &amp;&amp; node dist/cli.js demo</code></pre>
+    </section>
+
+    <section class="card"><h2>// Verified Public API (AST-Extracted)</h2><ul>
           <li><code>export class LlmCegisDriver</code> <span class="muted">(src/cegis.ts)</span></li>
           <li><code>export function runCegisLoop(options: {
   wasmBytes: Uint8Array;
@@ -81,8 +109,12 @@ npm ci &amp;&amp; npm run build &amp;&amp; npm test</code></pre>
           <li><code>export function decodeWasmModule(bytes: Uint8Array): WasmModuleInfo</code> <span class="muted">(src/wasm-decoder.ts)</span></li>
           <li><code>export function formatDisassembly(fn: WasmFunctionBody): string</code> <span class="muted">(src/wasm-decoder.ts)</span></li>
           <li><code>export function fingerprintWasmFunction(fn: WasmFunctionBody): AlgorithmicFingerprint[]</code> <span class="muted">(src/wasm-lifter.ts)</span></li>
-      </ul>
-    </section>
-  </main>
+      </ul></section>
+
+    <footer>
+      <span>binoracle · MIT License</span>
+      <span>Built by <a href="https://github.com/907jyj-jung">@907jyj-jung</a></span>
+    </footer>
+  </div>
 </body>
 </html>

@@ -1,5 +1,7 @@
 # binoracle
 
+[![Release](https://img.shields.io/badge/release-v0.1.0-0ea5e9?style=flat-square)](https://github.com/907jyj-jung/binoracle/releases/tag/v0.1.0) [![Live Docs](https://img.shields.io/badge/docs-GitHub%20Pages-10b981?style=flat-square)](https://907jyj-jung.github.io/binoracle/) [![Zero Deps](https://img.shields.io/badge/dependencies-0-22c55e?style=flat-square)](package.json) [![Node](https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square)](package.json) [![License: MIT](https://img.shields.io/badge/license-MIT-52525b?style=flat-square)](LICENSE)
+
 **binoracle** is a zero-dependency **binary reverse engineering engine** and **CEGIS (Counterexample-Guided Inductive Synthesis) differential equivalence prover**.
 
 Traditional decompilers emit unreadable pseudo-code; naive AI decompilers hallucinate subtle integer-overflow, signed-vs-unsigned, or control-flow bugs. `binoracle` parses raw WebAssembly 1.0 binaries from scratch, lifts stack bytecode symbolically, inspects PE/ELF headers & Shannon entropy, and **executes the original opaque `.wasm` binary natively in V8 against every decompiled candidate across 1,000+ adversarial fuzz vectors** — feeding exact counterexamples back into **Grok, Claude, GPT, or Gemini** until **100% bit-exact equivalence** is proven.
@@ -75,6 +77,8 @@ grok mcp add binoracle -- node /path/to/binoracle/dist/cli.js mcp
 ---
 
 ## Architecture
+
+![binoracle CEGIS Architecture](docs/architecture.svg)
 
 ```text
 src/

@@ -1,0 +1,19 @@
+name: Feature Request
+description: Propose a new capability, protocol adapter, or architectural improvement for binoracle
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What engineering bottleneck or workflow gap does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design / CLI / API
+      description: Outline the behavior, command signature, or schema you envision.
+    validations:
+      required: true
