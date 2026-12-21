@@ -1,6 +1,6 @@
 # binoracle
 
-[![Live Browser Workbench](https://img.shields.io/badge/Live%20WASM%20Workbench-907jyj--jung.github.io%2Fbinoracle-0ea5e9?style=flat-square)](https://907jyj-jung.github.io/binoracle/) [![Release](https://img.shields.io/badge/release-v0.3.0-22c55e?style=flat-square)](https://github.com/907jyj-jung/binoracle/releases/tag/v0.3.0) [![Zero Deps](https://img.shields.io/badge/dependencies-0-22c55e?style=flat-square)](package.json) [![Node](https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square)](package.json) [![License: MIT](https://img.shields.io/badge/license-MIT-52525b?style=flat-square)](LICENSE)
+[![CI](https://github.com/907jyj-jung/binoracle/actions/workflows/ci.yml/badge.svg)](https://github.com/907jyj-jung/binoracle/actions/workflows/ci.yml) [![Live Browser Workbench](https://img.shields.io/badge/Live%20WASM%20Workbench-907jyj--jung.github.io%2Fbinoracle-0ea5e9?style=flat-square)](https://907jyj-jung.github.io/binoracle/) [![Release](https://img.shields.io/badge/release-v0.3.0-22c55e?style=flat-square)](https://github.com/907jyj-jung/binoracle/releases/tag/v0.3.0) [![Zero Deps](https://img.shields.io/badge/dependencies-0-22c55e?style=flat-square)](package.json) [![Node](https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square)](package.json) [![License: MIT](https://img.shields.io/badge/license-MIT-52525b?style=flat-square)](LICENSE)
 
 **binoracle** is a zero-dependency **binary reverse engineering engine** and **CEGIS (Counterexample-Guided Inductive Synthesis) differential equivalence verification engine**.
 
