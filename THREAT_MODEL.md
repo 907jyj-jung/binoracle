@@ -39,7 +39,7 @@ During differential verification (`binoracle prove`, `binoracle cegis`, `binorac
 - Enforces a **CSRF `Origin` / `Host` lock** on state-changing `POST` endpoints (`/api/upload`, `/api/prove`, `/api/cegis-demo`) so arbitrary websites open in the developer's browser cannot upload binaries or trigger candidate code execution on `127.0.0.1:4848`.
 - Enforces a 5 MB request body limit (HTTP `413` on overflow, HTTP `400` on invalid JSON), escapes all 5 XML/HTML metacharacters (`&`, `<`, `>`, `"`, `'`), sanitizes rendered SVG via `DOMParser`, and emits `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and nonce-locked `Content-Security-Policy` headers.
 
-### C. Live Client-Side Browser Workbench (`https://907jyj-jung.github.io/binoracle/`)
+### C. Live Client-Side Browser Workbench (`https://injaej.github.io/binoracle/`)
 - Executes 100% client-side inside the browser's native process and origin sandbox using browser-native `WebAssembly.Instance`.
 - Uploaded `.wasm` binaries never leave the user's browser and are never transmitted to any remote server.
 

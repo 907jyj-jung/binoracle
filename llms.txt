@@ -3,15 +3,15 @@
 > Zero-dependency binary reverse engineering engine & CEGIS differential equivalence verifier: from-scratch WebAssembly 1.0 decoder and symbolic JavaScript lifter (i32/i64/f32/f64/globals/.rodata/linear memory), PE/ELF64/Mach-O Shannon entropy forensics, Control-Flow Graph (CFG) analyzer, BinDiff, hardened 1,000-vector V8 and browser-native differential equivalence oracle with QuickCheck-style counterexample shrinking, and counterexample-guided AI decompilation for Grok, Claude, GPT, and Gemini.
 
 ## Core Links
-- [Live Browser Workbench (100% Client-Side)](https://907jyj-jung.github.io/binoracle/)
-- [Repository & Full Documentation](https://github.com/907jyj-jung/binoracle)
-- [Release v0.3.0](https://github.com/907jyj-jung/binoracle/releases/tag/v0.3.0)
-- [README](https://github.com/907jyj-jung/binoracle/blob/main/README.md)
-- [Architecture (ARCHITECTURE.md)](https://github.com/907jyj-jung/binoracle/blob/main/ARCHITECTURE.md)
-- [Threat Model (THREAT_MODEL.md)](https://github.com/907jyj-jung/binoracle/blob/main/THREAT_MODEL.md)
-- [Changelog (CHANGELOG.md)](https://github.com/907jyj-jung/binoracle/blob/main/CHANGELOG.md)
-- [Full Single-File Context (llms-full.txt)](https://github.com/907jyj-jung/binoracle/blob/main/llms-full.txt)
-- [Coding Agent Guidelines (AGENTS.md)](https://github.com/907jyj-jung/binoracle/blob/main/AGENTS.md)
+- [Live Browser Workbench (100% Client-Side)](https://injaej.github.io/binoracle/)
+- [Repository & Full Documentation](https://github.com/injaej/binoracle)
+- [Release v0.3.0](https://github.com/injaej/binoracle/releases/tag/v0.3.0)
+- [README](https://github.com/injaej/binoracle/blob/main/README.md)
+- [Architecture (ARCHITECTURE.md)](https://github.com/injaej/binoracle/blob/main/ARCHITECTURE.md)
+- [Threat Model (THREAT_MODEL.md)](https://github.com/injaej/binoracle/blob/main/THREAT_MODEL.md)
+- [Changelog (CHANGELOG.md)](https://github.com/injaej/binoracle/blob/main/CHANGELOG.md)
+- [Full Single-File Context (llms-full.txt)](https://github.com/injaej/binoracle/blob/main/llms-full.txt)
+- [Coding Agent Guidelines (AGENTS.md)](https://github.com/injaej/binoracle/blob/main/AGENTS.md)
 
 ## Quick Facts
 - Version: `0.3.0`
@@ -20,7 +20,7 @@
 - Runtime Dependencies: `0`
 - License: MIT
 - Methodology: **Differential Equivalence Verification** (bounded fuzz + corner-case execution with linear-memory and trap checks, plus delta-minimized counterexample shrinking — not an unbounded SMT solver proof)
-- Quick Install: `git clone https://github.com/907jyj-jung/binoracle.git && cd binoracle && npm ci && npm run build`
+- Quick Install: `git clone https://github.com/injaej/binoracle.git && cd binoracle && npm ci && npm run build`
 - CLI Demo / Local UI: `node dist/cli.js demo` / `node dist/cli.js ui`
 
 ## Public API by Module

@@ -21,7 +21,7 @@ We treat security issues seriously across all components of `binoracle`:
 
 Please **do not** open a public GitHub Issue for undisclosed security vulnerabilities.
 
-Instead, report vulnerabilities privately via **GitHub Security Advisories** ("Security" → "Report a vulnerability") on **[907jyj-jung/binoracle](https://github.com/907jyj-jung/binoracle/security/advisories/new)**.
+Instead, report vulnerabilities privately via **GitHub Security Advisories** ("Security" → "Report a vulnerability") on **[injaej/binoracle](https://github.com/injaej/binoracle/security/advisories/new)**.
 
 Please include:
 1. A concise description of the issue and potential impact.

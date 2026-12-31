@@ -5,7 +5,7 @@ Thank you for your interest in contributing to **binoracle**! Every bug report, 
 ## Local Development Setup
 
 ```bash
-git clone https://github.com/907jyj-jung/binoracle.git
+git clone https://github.com/injaej/binoracle.git
 cd binoracle
 npm ci
 npm run typecheck

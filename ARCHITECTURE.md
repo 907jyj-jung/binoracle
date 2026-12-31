@@ -1,6 +1,6 @@
 # Architecture — `binoracle`
 
-`binoracle` is a **zero-dependency (`"dependencies": {}`) WebAssembly reverse-engineering, binary forensics, and CEGIS differential equivalence verification engine** written in strict TypeScript. The analysis core is compiled for both **Node.js CLI / MCP / local HTTP workbench** (`dist/`) and the **100% client-side Browser WASM Workbench** deployed on GitHub Pages (`https://907jyj-jung.github.io/binoracle/`).
+`binoracle` is a **zero-dependency (`"dependencies": {}`) WebAssembly reverse-engineering, binary forensics, and CEGIS differential equivalence verification engine** written in strict TypeScript. The analysis core is compiled for both **Node.js CLI / MCP / local HTTP workbench** (`dist/`) and the **100% client-side Browser WASM Workbench** deployed on GitHub Pages (`https://injaej.github.io/binoracle/`).
 
 ---
 
@@ -30,7 +30,7 @@ flowchart TD
         CLI["CLI (src/cli.ts)"]
         MCP["5-Tool Stdio MCP (src/mcp-server.ts)"]
         LOCAL_UI["Local HTTP Workbench (src/workbench-ui.ts)<br/>127.0.0.1 + CSRF Origin Lock"]
-        WEB_UI["Live Browser WASM Workbench<br/>https://907jyj-jung.github.io/binoracle/"]
+        WEB_UI["Live Browser WASM Workbench<br/>https://injaej.github.io/binoracle/"]
     end
 ```
 
@@ -88,6 +88,6 @@ i32.add              ;; must add (OLD p0) + (NEW p0), NOT (NEW p0) + (NEW p0)!
   - `identical`, `added`, `removed`, `modified_equivalent` (different bytecode, matching V8 semantics across fuzz vectors), or `modified_divergent` (with shrunken counterexample).
 
 ### 7. Browser Engine & Workbench Surfaces (`docs/` + `src/workbench-ui.ts`)
-- **Live Client-Side Browser WASM Workbench (`https://907jyj-jung.github.io/binoracle/`):** Runs the compiled zero-dependency TypeScript decoder, symbolic lifter, CFG SVG renderer, and native browser `WebAssembly.Instance` differential oracle entirely client-side — users can inspect built-in challenges or drag-and-drop any `.wasm` binary with zero server upload.
+- **Live Client-Side Browser WASM Workbench (`https://injaej.github.io/binoracle/`):** Runs the compiled zero-dependency TypeScript decoder, symbolic lifter, CFG SVG renderer, and native browser `WebAssembly.Instance` differential oracle entirely client-side — users can inspect built-in challenges or drag-and-drop any `.wasm` binary with zero server upload.
 - **Local Node HTTP Workbench (`binoracle ui`):** Serves the interactive workbench strictly on `127.0.0.1` with a **CSRF `Origin`/`Host` lock**, nonce-locked CSP and `nosniff`/`DENY` headers, `DOMParser` SVG sanitization, 5 MB payload cap (HTTP `413`), and HTTP `400` on invalid JSON.
 - **5-Tool Stdio MCP Server (`binoracle mcp`):** Exposes `inspect_binary`, `disassemble_and_lift_wasm`, `prove_equivalence`, `build_wasm_cfg`, and `diff_wasm_binaries` over JSON-RPC 2.0 stdio.

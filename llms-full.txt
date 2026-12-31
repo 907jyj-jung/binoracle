@@ -1,6 +1,6 @@
 # binoracle — Complete Machine-Readable Context Pack (llms-full.txt)
 
-> Source: https://github.com/907jyj-jung/binoracle
+> Source: https://github.com/injaej/binoracle
 > Version: 0.3.0 | License: MIT | Topics: reverse-engineering, webassembly, wasm, decompiler, cegis, differential-fuzzing, equivalence-checking, binary-analysis, elf, pe, mcp, grok, claude, gemini, openai
 
 ---
@@ -130,7 +130,7 @@ export function createWorkbenchServer(): Server
 
 # binoracle
 
-[![Release](https://img.shields.io/badge/release-v0.2.0-0ea5e9?style=flat-square)](https://github.com/907jyj-jung/binoracle/releases/tag/v0.2.0) [![Live Docs](https://img.shields.io/badge/docs-GitHub%20Pages-10b981?style=flat-square)](https://907jyj-jung.github.io/binoracle/) [![Zero Deps](https://img.shields.io/badge/dependencies-0-22c55e?style=flat-square)](package.json) [![Node](https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square)](package.json) [![License: MIT](https://img.shields.io/badge/license-MIT-52525b?style=flat-square)](LICENSE)
+[![Release](https://img.shields.io/badge/release-v0.2.0-0ea5e9?style=flat-square)](https://github.com/injaej/binoracle/releases/tag/v0.2.0) [![Live Docs](https://img.shields.io/badge/docs-GitHub%20Pages-10b981?style=flat-square)](https://injaej.github.io/binoracle/) [![Zero Deps](https://img.shields.io/badge/dependencies-0-22c55e?style=flat-square)](package.json) [![Node](https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square)](package.json) [![License: MIT](https://img.shields.io/badge/license-MIT-52525b?style=flat-square)](LICENSE)
 
 **binoracle** is a zero-dependency **binary reverse engineering engine** and **CEGIS (Counterexample-Guided Inductive Synthesis) differential equivalence prover**.
 
@@ -192,7 +192,7 @@ Traditional decompilers emit unreadable pseudo-code; naive AI decompilers halluc
 ## Quick Start (6 Real Compiled `.wasm` Challenges — Zero API Key)
 
 ```bash
-git clone https://github.com/907jyj-jung/binoracle.git
+git clone https://github.com/injaej/binoracle.git
 cd binoracle
 npm ci
 npm run build
