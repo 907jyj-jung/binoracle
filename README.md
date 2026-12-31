@@ -1,12 +1,12 @@
 # binoracle
 
-[![CI](https://github.com/907jyj-jung/binoracle/actions/workflows/ci.yml/badge.svg)](https://github.com/907jyj-jung/binoracle/actions/workflows/ci.yml) [![Live Browser Workbench](https://img.shields.io/badge/Live%20WASM%20Workbench-907jyj--jung.github.io%2Fbinoracle-0ea5e9?style=flat-square)](https://907jyj-jung.github.io/binoracle/) [![Release](https://img.shields.io/badge/release-v0.3.0-22c55e?style=flat-square)](https://github.com/907jyj-jung/binoracle/releases/tag/v0.3.0) [![Zero Deps](https://img.shields.io/badge/dependencies-0-22c55e?style=flat-square)](package.json) [![Node](https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square)](package.json) [![License: MIT](https://img.shields.io/badge/license-MIT-52525b?style=flat-square)](LICENSE)
+[![CI](https://github.com/injaej/binoracle/actions/workflows/ci.yml/badge.svg)](https://github.com/injaej/binoracle/actions/workflows/ci.yml) [![Live Browser Workbench](https://img.shields.io/badge/Live%20WASM%20Workbench-injaej.github.io%2Fbinoracle-0ea5e9?style=flat-square)](https://injaej.github.io/binoracle/) [![Release](https://img.shields.io/badge/release-v0.3.0-22c55e?style=flat-square)](https://github.com/injaej/binoracle/releases/tag/v0.3.0) [![Zero Deps](https://img.shields.io/badge/dependencies-0-22c55e?style=flat-square)](package.json) [![Node](https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square)](package.json) [![License: MIT](https://img.shields.io/badge/license-MIT-52525b?style=flat-square)](LICENSE)
 
 **binoracle** is a zero-dependency **binary reverse engineering engine** and **CEGIS (Counterexample-Guided Inductive Synthesis) differential equivalence verification engine**.
 
 Traditional decompilers emit unreadable pseudo-code; naive AI decompilers hallucinate subtle integer-overflow, 64-bit `BigInt`, signed-vs-unsigned, linear-memory, stack-aliasing, trap, or control-flow bugs. `binoracle` parses raw WebAssembly binaries from scratch (**~150+ decoded opcodes / ~85+ symbolically lifted opcodes** across `i32`, `i64`, `f32`/`f64`, Linear Memory, globals, `.rodata` data segments, `0xfc` prefix ops, and `br_table`), extracts Basic-Block **Control-Flow Graphs (CFG)**, performs **BinDiff-style structural + semantic binary diffing**, inspects PE/ELF/Mach-O Shannon entropy, and **executes the original opaque `.wasm` binary natively in V8 against every decompiled candidate across 1,000+ adversarial fuzz vectors with trap-equivalence checking and QuickCheck-style counterexample shrinking** — feeding exact shrunken counterexamples back into **Grok, Claude, GPT, or Gemini** until bit-exact differential equivalence converges.
 
-👉 **[Launch the Live Client-Side Browser WASM Workbench → https://907jyj-jung.github.io/binoracle/](https://907jyj-jung.github.io/binoracle/)** *(100% client-side native browser `WebAssembly.Instance`, drag-and-drop any `.wasm`, live SVG CFG, symbolic lifter & 1,000-vector differential oracle — zero install, zero upload)*
+👉 **[Launch the Live Client-Side Browser WASM Workbench → https://injaej.github.io/binoracle/](https://injaej.github.io/binoracle/)** *(100% client-side native browser `WebAssembly.Instance`, drag-and-drop any `.wasm`, live SVG CFG, symbolic lifter & 1,000-vector differential oracle — zero install, zero upload)*
 
 📚 **Engineering Docs:** [Architecture](ARCHITECTURE.md) · [Threat Model & Verification Guarantees](THREAT_MODEL.md) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md)
 
@@ -70,7 +70,7 @@ Traditional decompilers emit unreadable pseudo-code; naive AI decompilers halluc
 ## Quick Start
 
 ```bash
-git clone https://github.com/907jyj-jung/binoracle.git
+git clone https://github.com/injaej/binoracle.git
 cd binoracle
 npm ci
 npm run build

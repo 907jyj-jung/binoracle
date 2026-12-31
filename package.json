@@ -5,11 +5,11 @@
   "author": "BinOracle Contributors",
   "repository": {
     "type": "git",
-    "url": "https://github.com/907jyj-jung/binoracle.git"
+    "url": "https://github.com/injaej/binoracle.git"
   },
-  "homepage": "https://github.com/907jyj-jung/binoracle#readme",
+  "homepage": "https://github.com/injaej/binoracle#readme",
   "bugs": {
-    "url": "https://github.com/907jyj-jung/binoracle/issues"
+    "url": "https://github.com/injaej/binoracle/issues"
   },
   "type": "module",
   "license": "MIT",
